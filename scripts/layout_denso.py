@@ -4,6 +4,7 @@
 - Concentradores viram barras: filas/tópicos embaixo dos serviços; quem chama muitos serviços (borda/API) em cima.
   Ponto = conexão; linha que cruza uma barra sem ponto não se conecta a ela.
 - Cada seta leva só um número; o texto fica na legenda ao lado (as duas direções de um par com a barra dividem a linha).
+- Boundary tracejado por domínio (fronteira do spec); a legenda fica abaixo do diagrama.
 - Passar o mouse num número, numa linha da legenda ou numa caixa destaca as setas ligadas.
 
 Não decide arquitetura: elementos, textos e relações vêm do spec; as posições são calculadas dele.
@@ -16,8 +17,9 @@ import spec_para_dsl as sd
 from layout_hierarquico import _externo, _inter, _linhas, _texto
 
 NIVEIS = ("container", "componente")
-LARG, ALT, VAO = 220, 140, 100
-BARRA_ALT, TRILHA, RAIO = 56, 17, 10
+LARG, ALT, VAO = 220, 140, 170
+BARRA_ALT, TRILHA, RAIO = 56, 26, 10
+FOLGA, CABECA = 40, 62   # boundary de domínio: folga lateral/inferior e faixa do título
 MIN_SAIDAS_BARRA = 5
 
 
@@ -90,6 +92,11 @@ def desenhar(spec, tema="light", numerar=False):
 
     # ordem horizontal: serviços primeiro; as outras linhas seguem a posição de quem ligam
     servicos = ordena(linhas["servicos"], conx, {})
+    dominio = {i: c.get("fronteira_id") for i, c in comps.items()}
+    primeiro = {}
+    for k, i in enumerate(servicos):
+        primeiro.setdefault(dominio.get(i) or i, k)
+    servicos.sort(key=lambda i: primeiro[dominio.get(i) or i])   # estável: mantém a ordem interna
     n = max(len(servicos), len(linhas["externos"]), len(linhas["pessoas"]) + len(linhas["entrada"]), 3)
     largura = n * LARG + (n - 1) * VAO
     centro = {}
@@ -152,11 +159,16 @@ def desenhar(spec, tema="light", numerar=False):
             plano[k].append((j, demanda[j]))
             demanda[j] += 1
 
-    y, topo_y, alt = 0, {}, {}
+    y, topo_y, alt, base_faixa = 0, {}, {}, {}
     for k, (tipo, ids) in enumerate(ordem):
         h = BARRA_ALT if tipo == "barra" else ALT
         topo_y[k], alt[k] = y, h
-        y += h + max(80, 40 + demanda[k] * TRILHA)
+        com_dominio = any(dominio.get(i) for i in ids if i not in barras)
+        prox = ordem[k + 1][1] if k + 1 < len(ordem) else []
+        antes = CABECA if any(dominio.get(i) for i in prox if i not in barras) else 0
+        folga_dom = FOLGA if com_dominio else 0
+        base_faixa[k] = folga_dom
+        y += h + folga_dom + antes + max(130, 70 + demanda[k] * TRILHA)
     pos = {}
     for i, f in faixa.items():
         if i in barras:
@@ -165,7 +177,7 @@ def desenhar(spec, tema="light", numerar=False):
             pos[i] = (centro[i] - LARG / 2, topo_y[f], LARG, alt[f])
 
     def trilha(j, t):
-        return topo_y[j] + alt[j] + 24 + t * TRILHA
+        return topo_y[j] + alt[j] + base_faixa[j] + 36 + t * TRILHA
 
     # portas: cada seta que sai de um lado (cima/baixo) de uma caixa ganha um x próprio
     pedidos = {}
@@ -261,6 +273,34 @@ def desenhar(spec, tema="light", numerar=False):
             if i in barras:
                 svg.append(f'<circle cx="{p[0]:g}" cy="{p[1]:g}" r="5" fill="{cor}" class="e e{k + 1}"/>')
 
+    # boundaries de domínio: um por fronteira do spec, em cada faixa onde há componentes dela (barras ficam fora)
+    nome_dom = {f["id"]: f.get("nome", f["id"]) for f in ef.get("fronteiras", [])}
+    for k, (tipo, ids) in enumerate(ordem):
+        if tipo == "barra":
+            continue
+        grupos = {}
+        for i in ids:
+            if dominio.get(i):
+                grupos.setdefault(dominio[i], []).append(i)
+        for d, membros in grupos.items():
+            x0 = min(pos[i][0] for i in membros) - FOLGA
+            x1 = max(pos[i][0] + pos[i][2] for i in membros) + FOLGA
+            y0, y1 = topo_y[k] - CABECA, topo_y[k] + alt[k] + FOLGA
+            svg.append(f'<g class="dom"><rect x="{x0:g}" y="{y0:g}" width="{x1 - x0:g}" height="{y1 - y0:g}" rx="14" fill="none" '
+                       f'stroke="{pt["grupo_borda"]}" stroke-width="1.6" stroke-dasharray="7 5"/></g>')
+            # o título vai no maior vão sem setas da faixa superior do boundary
+            cortes = sorted({p[0] for pts in rotas.values() for p, q in zip(pts, pts[1:])
+                             if p[0] == q[0] and x0 < p[0] < x1 and min(p[1], q[1]) < y0 + CABECA - 6 and max(p[1], q[1]) > y0})
+            limites = [x0] + cortes + [x1]
+            a, b = max(zip(limites, limites[1:]), key=lambda v: v[1] - v[0])
+            ls = _linhas(nome_dom.get(d, d), max(8, int((b - a - 16) / 7.2)))
+            if len(ls) > 3 or max(len(t) for t in ls) * 7.2 > b - a - 8:
+                avisos.append(f"[LAYOUT] título do domínio '{d}' cruzado por setas")
+            larg_t = max(len(t) for t in ls) * 7.2 + 8
+            cx = (a + b) / 2
+            svg.append(f'<rect x="{cx - larg_t / 2:g}" y="{y0 + 8:g}" width="{larg_t:g}" height="{len(ls) * 16 + 4}" fill="{pt["canvas"]}"/>'
+                       + _texto(cx, y0 + 21, ls, pt["grupo_txt"], 13, "bold"))
+
     # caixas e barras
     ligadas = {i: [k + 1 for k, c in enumerate(conx) if i in (c["de"], c["para"])] for i in pos}
     for i, (x, yy, w, h) in pos.items():
@@ -317,27 +357,34 @@ def desenhar(spec, tema="light", numerar=False):
         svg.append(f'<g class="b e{k + 1}"><rect x="{r[0]:g}" y="{r[1]:g}" width="22" height="18" rx="9" fill="{pt["canvas"]}" '
                    f'stroke="{pt["seta"]}"/>' + _texto(cx, cy + 4, [str(k + 1)], pt["seta"], 11, "bold") + "</g>")
 
-    # legenda numerada à direita, em colunas
+    # legenda numerada abaixo do diagrama, em colunas
     nome_de = {i: (atores.get(i) or comps.get(i))["nome"] for i in pos}
     altura = max(p[1] + p[3] for p in pos.values())
-    x_leg = largura + 150
-    col_w, yy, col = 430, 0, 0
+    col_w = 430
+    n_col = max(2, int((largura + 120) // col_w))
+    itens = []
     for k, c in enumerate(conx):
-        rot = sd.rotulo_exibido(c)
-        tec = f' [{c["tecnologia"]}]' if c.get("tecnologia") else ""
-        cab = _linhas(f'{nome_de[c["de"]]} → {nome_de[c["para"]]}', 58)
-        corpo = _linhas(rot, 60) + _linhas(tec.strip(), 62)
-        h = len(cab) * 15 + len(corpo) * 15 + 9
-        if yy + h > altura and yy:
-            yy, col = 0, col + 1
-        x = x_leg + col * col_w
-        esq = lambda ls, y0, peso: "".join(
-            f'<text x="{x + 30:g}" y="{y0 + m * 15:g}" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="{peso}" '
+        tec = f'[{c["tecnologia"]}]' if c.get("tecnologia") else ""
+        cab = _linhas(f'{nome_de[c["de"]]} → {nome_de[c["para"]]}', 56)
+        corpo = _linhas(sd.rotulo_exibido(c), 60) + _linhas(tec, 62)
+        itens.append((k, cab, corpo, (len(cab) + len(corpo)) * 15 + 12))
+    alvo = sum(h for *_, h in itens) / n_col
+    y_leg = max([altura] + [p[1] for pts in rotas.values() for p in pts]) + 110
+    svg.append(f'<text x="-40" y="{y_leg - 28:g}" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="bold" '
+               f'fill="{pt["seta"]}">Interações</text>')
+    col, yy, fim_leg = 0, 0, 0
+    for k, cab, corpo, h in itens:
+        if yy and yy + h / 2 > alvo and col < n_col - 1:
+            col, yy = col + 1, 0
+        x, y0 = -40 + col * col_w, y_leg + yy
+        esq = lambda ls, base, peso: "".join(
+            f'<text x="{x + 30:g}" y="{base + m * 15:g}" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="{peso}" '
             f'fill="{pt["seta"]}">{html.escape(t, quote=False)}</text>' for m, t in enumerate(ls))
-        svg.append(f'<g class="l e{k + 1}"><rect x="{x:g}" y="{yy:g}" width="{col_w - 20}" height="{h - 3}" fill="{pt["canvas"]}"/>'
-                   + _texto(x + 14, yy + 13, [str(k + 1)], pt["seta"], 12, "bold") + esq(cab, yy + 13, "bold")
-                   + esq(corpo, yy + 13 + len(cab) * 15, "normal") + "</g>")
+        svg.append(f'<g class="l e{k + 1}"><rect x="{x:g}" y="{y0:g}" width="{col_w - 20}" height="{h - 4}" fill="{pt["canvas"]}"/>'
+                   + _texto(x + 14, y0 + 13, [str(k + 1)], pt["seta"], 12, "bold") + esq(cab, y0 + 13, "bold")
+                   + esq(corpo, y0 + 13 + len(cab) * 15, "normal") + "</g>")
         yy += h
+        fim_leg = max(fim_leg, y_leg + yy)
 
     # destaque ao passar o mouse (número, legenda ou caixa)
     css = [".b,.l{cursor:pointer}"]
@@ -365,10 +412,10 @@ def desenhar(spec, tema="light", numerar=False):
                     and min(max(p[o], q[o]), max(r[o], t[o])) - max(min(p[o], q[o]), min(r[o], t[o])) > 20:
                 avisos.append(f"[LAYOUT] setas {min(k, j) + 1} e {max(k, j) + 1} sobrepostas num trecho")
 
-    larg_total = x_leg + (col + 1) * col_w
+    larg_total = max([largura + 100, -40 + (col + 1) * col_w] + [p[0] + 30 for pts in rotas.values() for p in pts])
     corpo = ('<svg xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%"><style>' + "".join(css) +
              '</style><g class="joint-layers">' + "".join(svg) + "</g></svg>")
     esq_x = min([p[0] for pts in rotas.values() for p in pts] + [-40]) - 20
-    base_y = max([p[1] for pts in rotas.values() for p in pts] + [altura, yy]) + 20
-    topo = min([p[1] for pts in rotas.values() for p in pts] + [0]) - 20
+    base_y = fim_leg + 20
+    topo = min([p[1] for pts in rotas.values() for p in pts] + [-CABECA if any(dominio.get(i) for i in ordem[0][1]) else 0]) - 20
     return corpo, list(dict.fromkeys(avisos)), (esq_x, topo, larg_total - esq_x, base_y - topo)

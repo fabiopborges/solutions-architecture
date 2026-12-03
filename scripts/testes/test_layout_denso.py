@@ -35,6 +35,16 @@ class LayoutDenso(unittest.TestCase):
         self.assertEqual(svg.count('class="l e'), len(s["conexoes"]))
         self.assertEqual([a for a in avisos if "atravessa" in a or "sobrepostas" in a], [])
 
+    def test_boundary_de_dominio_junta_componentes(self):
+        s = spec()
+        s["fronteiras"] = [{"id": "d1", "nome": "Dominio Um"}]
+        for c in s["componentes"]:
+            if c["id"] in ("s0", "s5"):
+                c["fronteira_id"] = "d1"
+        svg = ld.desenhar(s)[0]
+        self.assertEqual(svg.count('class="dom"'), 1)   # vizinhos: um só boundary
+        self.assertIn("Dominio", svg)
+
     def test_recusa_contexto(self):
         self.assertIsNotNone(ld.recusa({**spec(), "nivel": "contexto"}))
         self.assertIsNone(ld.recusa(spec()))
