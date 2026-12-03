@@ -32,7 +32,7 @@ Fluxo: `catalogo-componentes.json` + `sequencia-<id>_spec.json` → `derivar_c4.
 **Segunda execução, acionado por Documentação Final (ou depois que Jornadas do Usuário tiver rodado):**
 5. Confirme se existem `sequencia-<id>_spec.json` (de [[agents/jornadas-do-usuario/AGENT]]). Eles trazem `tecnologia`/`protocolo`, `acesso`, `via` e `condicao` por mensagem e, opcionalmente, `leitura[]`, `nota` e `titulo_pagina` (texto da jornada, que você apenas exibe).
 6. Complete no catálogo o que `infraestrutura.md` e `dados.md` já decidiram (`tecnologia`, `armazenamento`, `mensageria`, `broker`, `dono_id`, `retencao`, `sensibilidade`). Nunca preencha por conta própria.
-7. Rode `python3 scripts/gerar_diagramas_demanda.py demandas/<nome-da-demanda>`. Gera `c4-container-jornada-<id>.html` (com Dynamic diagram), `c4-container.html`, `c4-contexto.html` e `c4-fluxo-dados.html` (se houver o spec), valida tudo e grava `RELATORIO-GERACAO.md`.
+7. Rode `python3 scripts/gerar_diagramas_demanda.py demandas/<nome-da-demanda> --layout auto`. Gera `c4-container-jornada-<id>.html` (com Dynamic diagram), `c4-container.html`, `c4-contexto.html` e `c4-fluxo-dados.html` (se houver o spec), valida tudo e grava `RELATORIO-GERACAO.md`.
 8. **Leia o relatório inteiro.** Repasse cada aviso como pergunta explícita:
    - `[ORFAO]`, `[FALTA-CATALOGO]`: tensão entre `desenho.md` e `jornadas.md`. Pergunte a quem produziu o documento que parece desatualizado; nunca decida qual está certo.
    - `[SEM-TECNOLOGIA]`, `[SEM-DONO]`, `[BANCO-COMPARTILHADO]`: pergunte a Infraestrutura, Modelagem de Dados ou Desenho.
@@ -42,6 +42,11 @@ Fluxo: `catalogo-componentes.json` + `sequencia-<id>_spec.json` → `derivar_c4.
 9. **Fluxo de dados** (pedido por Documentação Final, a partir de `dados.md`): o orquestrador já gera `c4-fluxo-dados.html` sozinho, como visão **filtrada** do `c4-container.json` (só armazenamentos, filas/tópicos e quem os acessa; `nivel: fluxo-dados`), desde que o Container tenha `armazenamento`/`mensageria` e `acesso` (`le`, `grava`, `publica`, `consome`) preenchidos conforme `dados.md`. Só autore `c4-fluxo-dados.json` à mão se o fluxo de `dados.md` precisar de algo que o Container não tem; ele tem precedência sobre o filtro. Rode o passo 7.
 10. **Sequência:** não há mais `sequencia-<id>.html`. O Dynamic diagram numerado dentro de `c4-container-jornada-<id>.html` a substitui; `sequencia-<id>_spec.json` continua sendo a fonte, de Jornadas do Usuário.
 11. Se a estrutura em `desenho.md`/`dados.md` for insuficiente ou ambígua para virar diagrama, devolva a pergunta a quem produziu o documento em vez de inventar.
+
+**Ator humano é sempre Person.** Todo consumidor humano é desenhado como figura de pessoa (notação C4), em qualquer nível, layout ou desenho manual; nunca como caixa de componente.
+
+## Layout de Container e Componente
+Siga `docs/diagrams/padrao-layout-container-componente.md`. Rode o gerador com `--layout auto`: ele escolhe `hierarquico` ou `denso` pela legibilidade medida e registra o motivo em `[LAYOUT-AUTO]`. Force `hierarquico`, `denso` ou `dagre` só a pedido de quem acionou. Repasse todo aviso `[LAYOUT]`. Nunca declare o padrão cumprido sem inspecionar o desenho.
 
 ## Componente (C3)
 Só quando `desenho.md` já detalha os componentes internos de um container (nunca por palpite; sem detalhe, a pergunta volta ao Desenho). Autore `c4-componente-<container>.json`: `nivel: "componente"`, `foco_id` (id do container), componentes internos com `container_id = foco_id`, mais os vizinhos (containers, atores) e as `conexoes[]` que tocam os internos. Relação entre o container e seu próprio interno é proibida pelo C4. O que não se liga a nenhum interno é omitido com `[FORA-DA-VISAO]`. O orquestrador gera `c4-componente-<container>.html`.
