@@ -4,7 +4,7 @@
 - Concentradores viram barras: filas/tópicos embaixo dos serviços; quem chama muitos serviços (borda/API) em cima.
   Ponto = conexão; linha que cruza uma barra sem ponto não se conecta a ela.
 - Cada seta leva só um número; o texto fica na legenda ao lado (as duas direções de um par com a barra dividem a linha).
-- Boundary tracejado por domínio (fronteira do spec); a legenda fica abaixo do diagrama.
+- Boundary tracejado por domínio (fronteira do spec), com cor própria; barra leva contorno e selo do domínio; a legenda fica abaixo do diagrama.
 - Passar o mouse num número, numa linha da legenda ou numa caixa destaca as setas ligadas.
 
 Não decide arquitetura: elementos, textos e relações vêm do spec; as posições são calculadas dele.
@@ -21,6 +21,9 @@ LARG, ALT, VAO = 220, 140, 170
 BARRA_ALT, TRILHA, RAIO = 56, 26, 10
 FOLGA, CABECA = 40, 62   # boundary de domínio: folga lateral/inferior e faixa do título
 MIN_SAIDAS_BARRA = 5
+# uma cor por domínio (na ordem das fronteiras do spec; repete depois de 12). O nome continua escrito: cor não é o único sinal.
+CORES_DOMINIO = ("#1c7ed6", "#e8590c", "#2f9e44", "#ae3ec9", "#e03131", "#0c8599",
+                 "#f08c00", "#6741d9", "#c2255c", "#5c940d", "#846358", "#495057")
 
 
 def recusa(spec):
@@ -275,6 +278,7 @@ def desenhar(spec, tema="light", numerar=False):
 
     # boundaries de domínio: um por fronteira do spec, em cada faixa onde há componentes dela (barras ficam fora)
     nome_dom = {f["id"]: f.get("nome", f["id"]) for f in ef.get("fronteiras", [])}
+    cor_dom = {d: CORES_DOMINIO[k % len(CORES_DOMINIO)] for k, d in enumerate(nome_dom)}
     for k, (tipo, ids) in enumerate(ordem):
         if tipo == "barra":
             continue
@@ -286,8 +290,8 @@ def desenhar(spec, tema="light", numerar=False):
             x0 = min(pos[i][0] for i in membros) - FOLGA
             x1 = max(pos[i][0] + pos[i][2] for i in membros) + FOLGA
             y0, y1 = topo_y[k] - CABECA, topo_y[k] + alt[k] + FOLGA
-            svg.append(f'<g class="dom"><rect x="{x0:g}" y="{y0:g}" width="{x1 - x0:g}" height="{y1 - y0:g}" rx="14" fill="none" '
-                       f'stroke="{pt["grupo_borda"]}" stroke-width="1.6" stroke-dasharray="7 5"/></g>')
+            svg.append(f'<g class="dom"><rect x="{x0:g}" y="{y0:g}" width="{x1 - x0:g}" height="{y1 - y0:g}" rx="14" fill="{cor_dom.get(d, pt["grupo_borda"])}" '
+                       f'fill-opacity=".10" stroke="{cor_dom.get(d, pt["grupo_borda"])}" stroke-width="2" stroke-dasharray="7 5"/></g>')
             # o título vai no maior vão sem setas da faixa superior do boundary
             cortes = sorted({p[0] for pts in rotas.values() for p, q in zip(pts, pts[1:])
                              if p[0] == q[0] and x0 < p[0] < x1 and min(p[1], q[1]) < y0 + CABECA - 6 and max(p[1], q[1]) > y0})
@@ -299,10 +303,13 @@ def desenhar(spec, tema="light", numerar=False):
             larg_t = max(len(t) for t in ls) * 7.2 + 8
             cx = (a + b) / 2
             svg.append(f'<rect x="{cx - larg_t / 2:g}" y="{y0 + 8:g}" width="{larg_t:g}" height="{len(ls) * 16 + 4}" fill="{pt["canvas"]}"/>'
+                       f'<rect x="{cx - larg_t / 2:g}" y="{y0 + 8:g}" width="{larg_t:g}" height="{len(ls) * 16 + 4}" '
+                       f'fill="{cor_dom.get(d, pt["grupo_borda"])}" fill-opacity=".10"/>'
                        + _texto(cx, y0 + 21, ls, pt["grupo_txt"], 13, "bold"))
 
     # caixas e barras
     ligadas = {i: [k + 1 for k, c in enumerate(conx) if i in (c["de"], c["para"])] for i in pos}
+    nome_dom = {f["id"]: f.get("nome", f["id"]) for f in ef.get("fronteiras", [])}
     for i, (x, yy, w, h) in pos.items():
         a, c = atores.get(i), comps.get(i)
         if a:
@@ -318,6 +325,15 @@ def desenhar(spec, tema="light", numerar=False):
                    f'rx="{40 if a and not _externo(a) else 8}" fill="{bg}"/>')
         if i in barras:
             # texto repetido ao longo da barra não é necessário: um só, centrado entre as conexões
+            d = dominio.get(i)
+            if d:
+                rotulo = f"Domínio: {nome_dom.get(d, d)}"
+                lt = len(rotulo) * 7.4 + 20
+                svg.append(f'<rect class="dom-barra" x="{x - 4:g}" y="{yy - 4:g}" width="{w + 8:g}" height="{h + 8:g}" rx="11" fill="none" '
+                           f'stroke="{cor_dom.get(d, pt["grupo_borda"])}" stroke-width="4"/>'
+                           f'<rect x="{x + 14:g}" y="{yy + 16:g}" width="{lt:g}" height="24" rx="12" fill="{pt["canvas"]}" '
+                           f'stroke="{cor_dom.get(d, pt["grupo_borda"])}" stroke-width="2.5"/>'
+                           + _texto(x + 14 + lt / 2, yy + 32, [rotulo], pt["grupo_txt"], 12, "bold"))
             svg.append(_texto(x + w / 2, yy + 23, [f"{nome}  {tipo}"], fg, 15, "bold") + _texto(x + w / 2, yy + 43, _linhas(desc, 140)[:1], fg, 11))
         else:
             nl, tl, dl = _linhas(nome, 23), _linhas(tipo, 36), _linhas(desc, 33)

@@ -49,4 +49,4 @@ Para quando o hierárquico recusa (acima de 14 elementos ou 24 conexões). Imple
 - Setas **numeradas**, com o texto numa legenda abaixo, e boundary tracejado por domínio (fronteira do spec); mouse sobre número, legenda ou caixa destaca as setas.
 - Ida e volta entre um elemento e uma barra dividem a mesma linha, com dois números.
 - Avisos `[LAYOUT]` para seta atravessando caixa, trechos sobrepostos ou número sem espaço. Cruzamentos entre setas não são contados.
-- Limites: o desenho é largo (usar zoom); não desenha a fronteira de ambiente; componentes desenhados como barra ficam fora do boundary do seu domínio; a legenda lateral da página ainda cita fronteiras; descrições longas podem ser cortadas na caixa, com aviso.
+- Limites: o desenho é largo (usar zoom); não desenha a fronteira de ambiente; componentes desenhados como barra ficam fora do boundary e mostram o domínio por contorno colorido e selo; cores repetem depois de 12 domínios; a legenda lateral da página ainda cita fronteiras; descrições longas podem ser cortadas na caixa, com aviso.
