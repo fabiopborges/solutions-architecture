@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Layout para diagramas densos de Container/Componente (`gerar_pagina_c4.py --layout denso`).
+
+- Concentradores viram barras: filas/tópicos embaixo dos serviços; quem chama muitos serviços (borda/API) em cima.
+  Ponto = conexão; linha que cruza uma barra sem ponto não se conecta a ela.
+- Cada seta leva só um número; o texto fica na legenda ao lado (as duas direções de um par com a barra dividem a linha).
+- Passar o mouse num número, numa linha da legenda ou numa caixa destaca as setas ligadas.
+
+Não decide arquitetura: elementos, textos e relações vêm do spec; as posições são calculadas dele.
+Independente de layout_hierarquico.py (que continua igual); usa apenas utilidades de texto de lá.
+"""
+import html
+import itertools
+
+import spec_para_dsl as sd
+from layout_hierarquico import _externo, _inter, _linhas, _texto
+
+NIVEIS = ("container", "componente")
+LARG, ALT, VAO = 220, 140, 100
+BARRA_ALT, TRILHA, RAIO = 56, 17, 10
+MIN_SAIDAS_BARRA = 5
+
+
+def recusa(spec):
+    if spec.get("nivel") not in NIVEIS:
+        return f"nível {spec.get('nivel')} fora do padrão (só {', '.join(NIVEIS)})"
+    return None
+
+
+def classifica(ef):
+    """Separa o spec em linhas: pessoas, entrada, barras_topo, servicos, barras_base, externos."""
+    atores, comps, conx = ef.get("atores", []), ef.get("componentes", []), ef.get("conexoes", [])
+    pessoas = [a["id"] for a in atores if not _externo(a)]
+    externos = [a["id"] for a in atores if _externo(a)]
+    base = [c["id"] for c in comps if c.get("mensageria")]
+    resto = [c["id"] for c in comps if c["id"] not in base]
+    saidas = {i: {c["para"] for c in conx if c["de"] == i and c["para"] in resto} for i in resto}
+    topo = [i for i in resto if len(saidas[i]) >= MIN_SAIDAS_BARRA]
+    entrada = [i for i in resto if i not in topo and topo
+               and any(c["de"] in pessoas and c["para"] == i for c in conx)]
+    servicos = [i for i in resto if i not in topo and i not in entrada]
+    return {"pessoas": pessoas, "entrada": entrada, "topo": topo, "servicos": servicos, "base": base, "externos": externos}
+
+
+def ordena(ids, conx, fixos):
+    """Ordem da linha que minimiza o comprimento horizontal das setas (troca de pares até não melhorar)."""
+    ids = list(ids)
+
+    def custo(o):
+        x = {i: (k + 0.5) / len(o) for k, i in enumerate(o)}
+        x.update(fixos)
+        return sum(abs(x[c["de"]] - x[c["para"]]) for c in conx if c["de"] in x and c["para"] in x)
+
+    melhor = custo(ids)
+    mudou = True
+    while mudou:
+        mudou = False
+        for a, b in itertools.combinations(range(len(ids)), 2):
+            ids[a], ids[b] = ids[b], ids[a]
+            c = custo(ids)
+            if c < melhor - 1e-9:
+                melhor, mudou = c, True
+            else:
+                ids[a], ids[b] = ids[b], ids[a]
+    return ids
+
+
+def _arredonda(pts, r=RAIO):
+    pts = [p for k, p in enumerate(pts) if k == 0 or p != pts[k - 1]]
+    d = [f"M {pts[0][0]:g} {pts[0][1]:g}"]
+    for a, b, c in zip(pts, pts[1:], pts[2:]):
+        l1 = abs(b[0] - a[0]) + abs(b[1] - a[1])
+        l2 = abs(c[0] - b[0]) + abs(c[1] - b[1])
+        k = min(r, l1 / 2, l2 / 2)
+        d.append(f"L {b[0] + (a[0] - b[0]) / l1 * k:g} {b[1] + (a[1] - b[1]) / l1 * k:g} "
+                 f"Q {b[0]:g} {b[1]:g} {b[0] + (c[0] - b[0]) / l2 * k:g} {b[1] + (c[1] - b[1]) / l2 * k:g}")
+    d.append(f"L {pts[-1][0]:g} {pts[-1][1]:g}")
+    return " ".join(d)
+
+
+def desenhar(spec, tema="light", numerar=False):
+    """Devolve (svg, avisos, (x, y, largura, altura)). `numerar` é aceito por compatibilidade: sempre numera."""
+    ef = sd.modelo_efetivo(spec)
+    atores = {a["id"]: a for a in ef.get("atores", [])}
+    comps = {c["id"]: c for c in ef.get("componentes", [])}
+    conx = ef.get("conexoes", [])
+    pt, pal = sd.PALETA_TEMA[tema], sd.PALETA_ELEMENTOS
+    linhas = classifica(ef)
+    barras = set(linhas["topo"] + linhas["base"])
+
+    # ordem horizontal: serviços primeiro; as outras linhas seguem a posição de quem ligam
+    servicos = ordena(linhas["servicos"], conx, {})
+    n = max(len(servicos), len(linhas["externos"]), len(linhas["pessoas"]) + len(linhas["entrada"]), 3)
+    largura = n * LARG + (n - 1) * VAO
+    centro = {}
+
+    def espalha(ids):
+        passo = largura / max(len(ids), 1)
+        for k, i in enumerate(ids):
+            centro[i] = passo * (k + 0.5)
+
+    espalha(servicos)
+
+    def por_vizinho(ids):
+        def media(i):
+            xs = [centro[o] for c in conx for a, o in ((c["de"], c["para"]), (c["para"], c["de"])) if a == i and o in centro]
+            return sum(xs) / len(xs) if xs else largura / 2
+        return sorted(ids, key=media)
+
+    externos, entrada = por_vizinho(linhas["externos"]), por_vizinho(linhas["entrada"])
+    espalha(externos)
+    espalha(entrada)
+    pessoas = por_vizinho(linhas["pessoas"])
+    espalha(pessoas)
+
+    # faixas verticais, de cima para baixo
+    ordem = [("pessoas", pessoas), ("entrada", entrada)]
+    ordem += [("barra", [i]) for i in linhas["topo"]]
+    ordem += [("servicos", servicos)]
+    ordem += [("barra", [i]) for i in linhas["base"]]
+    ordem += [("externos", externos)]
+    ordem = [(t, ids) for t, ids in ordem if ids]
+    faixa = {i: k for k, (_, ids) in enumerate(ordem) for i in ids}
+
+    # quantas trilhas horizontais cada canal precisa (um canal abaixo de cada faixa)
+    def direta(c):
+        """Seta vertical simples entre um nó e uma barra sem outra caixa no meio."""
+        a, b = c["de"], c["para"]
+        if (a in barras) == (b in barras):
+            return False
+        bar, no = (a, b) if a in barras else (b, a)
+        lo, hi = sorted((faixa[bar], faixa[no]))
+        return all(ordem[k][0] == "barra" for k in range(lo + 1, hi))
+
+    demanda = {k: 0 for k in range(-1, len(ordem))}
+    plano = {}
+    for k, c in enumerate(conx):
+        if direta(c):
+            continue
+        a, b = c["de"], c["para"]
+        fa, fb = faixa[a], faixa[b]
+        if fa == fb:
+            canais = [fa]
+        else:
+            passo = 1 if fb > fa else -1
+            meio = [j for j in range(fa + passo, fb, passo) if ordem[j][0] != "barra"]
+            c1 = fa if passo > 0 else fa - 1
+            c2 = fb - 1 if passo > 0 else fb
+            canais = [c1] if (c1 == c2 or not meio) else [c1, c2]
+        plano[k] = []
+        for j in canais:
+            plano[k].append((j, demanda[j]))
+            demanda[j] += 1
+
+    y, topo_y, alt = 0, {}, {}
+    for k, (tipo, ids) in enumerate(ordem):
+        h = BARRA_ALT if tipo == "barra" else ALT
+        topo_y[k], alt[k] = y, h
+        y += h + max(80, 40 + demanda[k] * TRILHA)
+    pos = {}
+    for i, f in faixa.items():
+        if i in barras:
+            pos[i] = (-40, topo_y[f], largura + 80, alt[f])
+        else:
+            pos[i] = (centro[i] - LARG / 2, topo_y[f], LARG, alt[f])
+
+    def trilha(j, t):
+        return topo_y[j] + alt[j] + 24 + t * TRILHA
+
+    # portas: cada seta que sai de um lado (cima/baixo) de uma caixa ganha um x próprio
+    pedidos = {}
+    for k, c in enumerate(conx):
+        a, b = c["de"], c["para"]
+        if k in plano:
+            canais = [j for j, _ in plano[k]]
+            for i, j, outro, papel in ((a, canais[0], b, "o"), (b, canais[-1], a, "d")):
+                if i not in barras:
+                    lado = "S" if j >= faixa[i] else "N"
+                    pedidos.setdefault((i, lado), []).append((centro.get(outro, largura / 2), k, papel, None))
+        else:
+            no, bar = (b, a) if a in barras else (a, b)
+            lado = "S" if faixa[bar] > faixa[no] else "N"
+            lst = pedidos.setdefault((no, lado), [])
+            if not any(p[3] == bar for p in lst):   # ida e volta com a mesma barra dividem a linha
+                lst.append((centro[no], k, "b", bar))
+    porta, porta_barra = {}, {}
+    for (i, lado), lst in pedidos.items():
+        lst.sort(key=lambda p: (p[0], p[1]))
+        for m, (_, k, papel, bar) in enumerate(lst):
+            x = pos[i][0] + 18 + (LARG - 36) * (m + 0.5) / len(lst)
+            porta[(k, papel)] = x
+            if bar:
+                porta_barra[(i, bar)] = x
+
+    # corredores verticais entre caixas, para setas que atravessam faixas
+    corredores = [-60 - VAO / 4] + [pos[i][0] + LARG + VAO / 2 for i in servicos] + [largura + 60 + VAO / 4]
+    usos = {}
+
+    def corredor(alvo, faixas_meio):
+        livres = []
+        ocup = [pos[i] for j in faixas_meio for i in ordem[j][1] if i not in barras]
+        cands = corredores + [alvo] + [v for p in ocup for v in (p[0] - 24, p[0] + p[2] + 24)]
+        for x in cands:
+            if all(not (p[0] - 12 < x < p[0] + p[2] + 12) for p in ocup):
+                livres.append(x)
+        x = min(livres, key=lambda v: abs(v - alvo) + 60 * usos.get(round(v), 0))
+        m = usos.get(round(x), 0)
+        usos[round(x)] = m + 1
+        return x + ((m + 1) // 2) * 9 * (1 if m % 2 else -1)
+
+    rotas = {}
+    for k, c in enumerate(conx):
+        a, b = c["de"], c["para"]
+        if k not in plano:
+            no, bar = (b, a) if a in barras else (a, b)
+            x = porta_barra[(no, bar)]
+            abaixo = faixa[bar] > faixa[no]
+            p_no = (x, pos[no][1] + (pos[no][3] if abaixo else 0))
+            p_bar = (x, pos[bar][1] + (0 if abaixo else pos[bar][3]))
+            rotas[k] = [p_bar, p_no] if a == bar else [p_no, p_bar]
+            continue
+        canais = plano[k]
+        pontas = []
+        for i, j, papel in ((a, canais[0][0], "o"), (b, canais[-1][0], "d")):
+            x = porta.get((k, papel))
+            abaixo = j >= faixa[i]
+            yy = pos[i][1] + (pos[i][3] if abaixo else 0)
+            pontas.append((x, yy))
+        (x1, y1), (x2, y2) = pontas
+        ys = [trilha(j, t) for j, t in canais]
+        if x1 is None:   # origem é barra: sai na vertical do destino
+            x1 = x2 if x2 is not None else largura / 2
+        if x2 is None:
+            x2 = x1
+        if len(canais) == 1:
+            rotas[k] = [(x1, y1), (x1, ys[0]), (x2, ys[0]), (x2, y2)]
+        else:
+            lo, hi = sorted(j for j, _ in canais)
+            xm = corredor((x1 + x2) / 2, range(lo + 1, hi + 1))
+            rotas[k] = [(x1, y1), (x1, ys[0]), (xm, ys[0]), (xm, ys[1]), (x2, ys[1]), (x2, y2)]
+
+    # ------------------------------------------------------------------ desenho
+    avisos, svg = [], []
+    cor_foco = "#d9480f" if tema == "light" else "#ffa94d"
+
+    def seta(p, q):
+        (ax, ay), (bx, by) = p, q
+        comp = abs(bx - ax) + abs(by - ay) or 1
+        ux, uy = (bx - ax) / comp, (by - ay) / comp
+        return (f'M {bx:g} {by:g} L {bx - 11 * ux - 5 * uy:g} {by - 11 * uy + 5 * ux:g} '
+                f'L {bx - 11 * ux + 5 * uy:g} {by - 11 * uy - 5 * ux:g} Z')
+
+    for k, c in enumerate(conx):
+        pts = [p for m, p in enumerate(rotas[k]) if m == 0 or p != rotas[k][m - 1]]
+        assinc = c.get("assincrona") or c.get("acesso") in sd.ACESSOS_ASSINCRONOS
+        cor = pt["condicional"] if c.get("condicao") else pt["seta"]
+        dash = ' stroke-dasharray="7 5"' if assinc else ""
+        svg.append(f'<g class="e e{k + 1}"><path d="{_arredonda(pts)}" fill="none" stroke="{cor}" stroke-width="1.4"{dash}/>'
+                   f'<path d="{seta(pts[-2], pts[-1])}" fill="{cor}"/></g>')
+        for i, p in ((c["de"], pts[0]), (c["para"], pts[-1])):
+            if i in barras:
+                svg.append(f'<circle cx="{p[0]:g}" cy="{p[1]:g}" r="5" fill="{cor}" class="e e{k + 1}"/>')
+
+    # caixas e barras
+    ligadas = {i: [k + 1 for k, c in enumerate(conx) if i in (c["de"], c["para"])] for i in pos}
+    for i, (x, yy, w, h) in pos.items():
+        a, c = atores.get(i), comps.get(i)
+        if a:
+            pessoa = not _externo(a)
+            bg, fg = pal["Person"] if pessoa else pal["Existente"]
+            nome, tipo, desc = a["nome"], "[Pessoa]" if pessoa else "[Sistema externo]", a.get("papel", "")
+        else:
+            bg, fg = pal[sd.STATUS_TAG.get(c.get("status"), "Existente")]
+            nome, desc, tec = c["nome"], c.get("descricao", ""), c.get("tecnologia", "")
+            kind = "Componente" if c.get("container_id") else "Container"
+            tipo = f"[{kind}: {tec}]" if tec else f"[{kind}]"
+        svg.append(f'<g class="n n-{i}"><rect x="{x:g}" y="{yy:g}" width="{w:g}" height="{h:g}" '
+                   f'rx="{40 if a and not _externo(a) else 8}" fill="{bg}"/>')
+        if i in barras:
+            # texto repetido ao longo da barra não é necessário: um só, centrado entre as conexões
+            svg.append(_texto(x + w / 2, yy + 23, [f"{nome}  {tipo}"], fg, 15, "bold") + _texto(x + w / 2, yy + 43, _linhas(desc, 140)[:1], fg, 11))
+        else:
+            nl, tl, dl = _linhas(nome, 23), _linhas(tipo, 36), _linhas(desc, 33)
+            cabe = max(0, (h - len(nl) * 18 - len(tl) * 13 - 12) // 15)
+            if len(dl) > cabe:
+                avisos.append(f"[LAYOUT] descrição de '{i}' cortada no desenho (completa na tabela da página)")
+                dl = dl[:int(cabe)]
+            total = len(nl) * 18 + len(tl) * 13 + len(dl) * 15
+            t = yy + (h - total) / 2 + 13
+            svg.append(_texto(x + w / 2, t, nl, fg, 14, "bold") + _texto(x + w / 2, t + len(nl) * 18, tl, fg, 10)
+                       + _texto(x + w / 2, t + len(nl) * 18 + len(tl) * 13 + 2, dl, fg, 11))
+        svg.append("</g>")
+
+    # fundo do texto das barras fica sob as linhas que cruzam: as caixas são desenhadas depois das setas
+    # números: perto da origem; desliza até achar espaço livre
+    caixas = [(p[0], p[1], p[0] + p[2], p[1] + p[3]) for p in pos.values()]
+    postos = []
+    for k, c in enumerate(conx):
+        pts = rotas[k]
+        cands = []
+        for p, q in zip(pts, pts[1:]):
+            comp = abs(q[0] - p[0]) + abs(q[1] - p[1])
+            for d in range(14, int(comp) - 8, 11):
+                cands.append((p[0] + (q[0] - p[0]) * d / comp, p[1] + (q[1] - p[1]) * d / comp))
+        livre = None
+        for cx, cy in cands:
+            r = (cx - 11, cy - 9, cx + 11, cy + 9)
+            if not any(_inter(r, o) for o in postos + caixas):
+                livre = (cx, cy, r)
+                break
+        if livre is None:
+            cx, cy = cands[0] if cands else pts[0]
+            livre = (cx, cy, (cx - 11, cy - 9, cx + 11, cy + 9))
+            avisos.append(f"[LAYOUT] número {k + 1} sem espaço livre")
+        cx, cy, r = livre
+        postos.append(r)
+        svg.append(f'<g class="b e{k + 1}"><rect x="{r[0]:g}" y="{r[1]:g}" width="22" height="18" rx="9" fill="{pt["canvas"]}" '
+                   f'stroke="{pt["seta"]}"/>' + _texto(cx, cy + 4, [str(k + 1)], pt["seta"], 11, "bold") + "</g>")
+
+    # legenda numerada à direita, em colunas
+    nome_de = {i: (atores.get(i) or comps.get(i))["nome"] for i in pos}
+    altura = max(p[1] + p[3] for p in pos.values())
+    x_leg = largura + 150
+    col_w, yy, col = 430, 0, 0
+    for k, c in enumerate(conx):
+        rot = sd.rotulo_exibido(c)
+        tec = f' [{c["tecnologia"]}]' if c.get("tecnologia") else ""
+        cab = _linhas(f'{nome_de[c["de"]]} → {nome_de[c["para"]]}', 58)
+        corpo = _linhas(rot, 60) + _linhas(tec.strip(), 62)
+        h = len(cab) * 15 + len(corpo) * 15 + 9
+        if yy + h > altura and yy:
+            yy, col = 0, col + 1
+        x = x_leg + col * col_w
+        esq = lambda ls, y0, peso: "".join(
+            f'<text x="{x + 30:g}" y="{y0 + m * 15:g}" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="{peso}" '
+            f'fill="{pt["seta"]}">{html.escape(t, quote=False)}</text>' for m, t in enumerate(ls))
+        svg.append(f'<g class="l e{k + 1}"><rect x="{x:g}" y="{yy:g}" width="{col_w - 20}" height="{h - 3}" fill="{pt["canvas"]}"/>'
+                   + _texto(x + 14, yy + 13, [str(k + 1)], pt["seta"], 12, "bold") + esq(cab, yy + 13, "bold")
+                   + esq(corpo, yy + 13 + len(cab) * 15, "normal") + "</g>")
+        yy += h
+
+    # destaque ao passar o mouse (número, legenda ou caixa)
+    css = [".b,.l{cursor:pointer}"]
+    for k in range(1, len(conx) + 1):
+        sel = f"svg:has(.b.e{k}:hover) .e{k}, svg:has(.l.e{k}:hover) .e{k}"
+        css.append(f"{sel.replace(f' .e{k}', f' g.e.e{k} path')}{{stroke:{cor_foco};stroke-width:4}}")
+        css.append(f"{sel.replace(f' .e{k}', f' .b.e{k} rect')},{sel.replace(f' .e{k}', f' .l.e{k} rect')}{{stroke:{cor_foco};stroke-width:3}}")
+    for i, ks in ligadas.items():
+        if ks:
+            css.append(",".join(f"svg:has(.n-{i}:hover) g.e.e{k} path" for k in ks) + f"{{stroke:{cor_foco};stroke-width:3.5}}")
+
+    # checagem geométrica: seta por dentro de caixa alheia, e trechos de setas diferentes sobrepostos
+    segs = [(k, p, q) for k, pts in rotas.items() for p, q in zip(pts, pts[1:]) if p != q]
+    for k, p, q in segs:
+        for i, (x, y0, w, h) in pos.items():
+            if i in barras or i in (conx[k]["de"], conx[k]["para"]):
+                continue
+            if min(p[0], q[0]) < x + w and max(p[0], q[0]) > x and min(p[1], q[1]) < y0 + h and max(p[1], q[1]) > y0:
+                avisos.append(f"[LAYOUT] seta {k + 1} atravessa '{i}'")
+    for (k, p, q), (j, r, t) in itertools.combinations(segs, 2):
+        for e in (0, 1):   # e = coordenada fixa do trecho
+            o = 1 - e
+            ida_volta = k not in plano and j not in plano and {conx[k]["de"], conx[k]["para"]} == {conx[j]["de"], conx[j]["para"]}
+            if k != j and not ida_volta and p[e] == q[e] and r[e] == t[e] and abs(p[e] - r[e]) < 3 \
+                    and min(max(p[o], q[o]), max(r[o], t[o])) - max(min(p[o], q[o]), min(r[o], t[o])) > 20:
+                avisos.append(f"[LAYOUT] setas {min(k, j) + 1} e {max(k, j) + 1} sobrepostas num trecho")
+
+    larg_total = x_leg + (col + 1) * col_w
+    corpo = ('<svg xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%"><style>' + "".join(css) +
+             '</style><g class="joint-layers">' + "".join(svg) + "</g></svg>")
+    esq_x = min([p[0] for pts in rotas.values() for p in pts] + [-40]) - 20
+    base_y = max([p[1] for pts in rotas.values() for p in pts] + [altura, yy]) + 20
+    topo = min([p[1] for pts in rotas.values() for p in pts] + [0]) - 20
+    return corpo, list(dict.fromkeys(avisos)), (esq_x, topo, larg_total - esq_x, base_y - topo)

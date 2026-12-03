@@ -41,3 +41,12 @@ A fronteira de ambiente exige no spec (ou no que o gera) `"ambiente": {"nome": "
 - Jornadas em nível de componente não têm Dynamic no pipeline.
 - `derivar_c4.py` não preenche `ambiente`: nos specs derivados de jornadas ele precisa ser incluído à parte.
 - As abas Vertical e Horizontal mostram o mesmo desenho, e o DSL embutido não descreve este layout.
+
+## Diagramas densos: `--layout denso`
+Para quando o hierárquico recusa (acima de 14 elementos ou 24 conexões). Implementação: `scripts/layout_denso.py`.
+
+- Filas e tópicos viram **barras** abaixo dos serviços; quem chama 5 ou mais componentes vira barra acima. Ponto = conexão; linha que passa por uma barra sem ponto não se liga a ela.
+- Setas **numeradas**, com o texto numa legenda ao lado; mouse sobre número, legenda ou caixa destaca as setas.
+- Ida e volta entre um elemento e uma barra dividem a mesma linha, com dois números.
+- Avisos `[LAYOUT]` para seta atravessando caixa, trechos sobrepostos ou número sem espaço. Cruzamentos entre setas não são contados.
+- Limites: o desenho é largo (usar zoom); não desenha fronteiras (bounded context ou ambiente); a legenda lateral da página ainda cita fronteiras; descrições longas podem ser cortadas na caixa, com aviso.
