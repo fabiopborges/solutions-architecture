@@ -130,11 +130,20 @@ def _caixa_de(pos, ids, folga, base=0):
             max(c[0] + c[2] for c in cs) + folga, max(c[1] + c[3] for c in cs) + folga + base)
 
 
+def sem_elemento(ef):
+    """Pontas de conexão que não são elemento desenhável do modelo efetivo (réplica, fronteira etc.)."""
+    ids = {x["id"] for x in ef.get("atores", []) + ef.get("componentes", [])}
+    return sorted({i for c in ef.get("conexoes", []) for i in (c["de"], c["para"]) if i not in ids})
+
+
 def recusa(spec):
     """Motivo para não aplicar o layout a este spec, ou None."""
     if spec.get("nivel") not in NIVEIS:
         return f"nível {spec.get('nivel')} fora do padrão (só {', '.join(NIVEIS)})"
     ef = sd.modelo_efetivo(spec)
+    soltas = sem_elemento(ef)
+    if soltas:
+        return f"conexões apontam para id fora dos elementos ({', '.join(soltas[:3])})"
     n_el = len(ef.get("atores", [])) + len(ef.get("componentes", []))
     n_cx = len(ef.get("conexoes", []))
     if n_el > MAX_ELEMENTOS or n_cx > MAX_CONEXOES:

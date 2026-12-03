@@ -3,7 +3,7 @@
 
 Uso:
     python3 scripts/gerar_diagramas_demanda.py demandas/<nome-da-demanda> [--titulo-base TEXTO] [--sem-validar] [--forcar]
-            [--layout dagre|elk|hierarquico|denso] [--setas curvas|retas-arredondadas]
+            [--layout dagre|elk|hierarquico|denso|auto] [--setas curvas|retas-arredondadas]
 
 Lê, em demandas/<x>/diagramas/:
     catalogo-componentes.json            (obrigatório; formato v2, ver docs/diagrams/c4-schema-v2.md)
@@ -46,7 +46,7 @@ def main():
     ap.add_argument("--titulo-base")
     ap.add_argument("--sem-validar", action="store_true")
     ap.add_argument("--forcar", action="store_true", help="permite rodar numa demanda que já tem diagramas ArchiFy")
-    ap.add_argument("--layout", choices=["dagre", "elk", "hierarquico", "denso"], default="dagre", help="motor de layout (repassado a gerar_pagina_c4.py; elk exige node e npm install em scripts/elk)")
+    ap.add_argument("--layout", choices=["dagre", "elk", "hierarquico", "denso", "auto"], default="dagre", help="motor de layout (repassado a gerar_pagina_c4.py; elk exige node e npm install em scripts/elk)")
     ap.add_argument("--setas", choices=["curvas", "retas-arredondadas"], default="curvas", help="estilo das setas (repassado a gerar_pagina_c4.py)")
     a = ap.parse_args()
 

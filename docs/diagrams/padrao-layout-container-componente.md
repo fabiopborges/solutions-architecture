@@ -27,6 +27,9 @@ A fronteira de ambiente só entra se `infraestrutura.md` disser onde cada elemen
 13. Teto de 3 tentativas; o que não convergir vira pendência.
 14. Ajuste pedido pelo operador depois da aprovação preserva as posições já aprovadas.
 
+## Escolha automática: `--layout auto`
+Gera o hierárquico em memória. Sem avisos `[LAYOUT]`, usa-o. Recusado ou com avisos, compara com o denso e fica o que tiver menos (empate: hierárquico). Contexto e fluxo de dados usam o padrão. O motivo sai em `[LAYOUT-AUTO]`. Os avisos medem sobreposição, não cruzamentos nem preferência: o layout continua podendo ser forçado.
+
 ## Como aplicar
 ```bash
 python3 scripts/gerar_diagramas_demanda.py demandas/<nome> --layout hierarquico

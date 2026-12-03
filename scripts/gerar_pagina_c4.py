@@ -180,6 +180,37 @@ def avisos_html(avisos):
 NOME_NIVEL = {"contexto": "Contexto", "container": "Container", "componente": "Componente", "fluxo-dados": "Fluxo de dados"}
 
 
+def escolher_layout(spec):
+    """--layout auto: ('hierarquico' | 'denso' | 'dagre', motivo), pelos avisos [LAYOUT] medidos em memória.
+
+    Hierárquico sem avisos vence; recusado ou com avisos, compara com o denso e fica o que tiver menos
+    (empate: hierárquico, que mostra os textos nas setas). Fora de Container e Componente, o padrão."""
+    if spec.get("nivel") not in layout_hierarquico.NIVEIS:
+        return "dagre", f"nível {spec.get('nivel')} usa o layout padrão"
+    visoes = [False] + ([True] if spec.get("journey_id") and sd.base_view(spec) == "container" else [])
+
+    def medir(modulo):
+        motivo = modulo.recusa(spec)
+        if motivo:
+            return None, motivo
+        try:
+            n = sum(len(modulo.desenhar(spec, numerar=v)[1]) for v in visoes)
+        except ValueError as e:
+            return None, str(e)
+        return n, f"{n} aviso(s) de layout"
+
+    h, motivo_h = medir(layout_hierarquico)
+    if h == 0:
+        return "hierarquico", "hierárquico sem avisos de layout"
+    d, motivo_d = medir(layout_denso)
+    resumo = f"hierárquico: {motivo_h}; denso: {motivo_d}"
+    if d is not None and (h is None or d < h):
+        return "denso", resumo
+    if h is not None:
+        return "hierarquico", resumo
+    return "dagre", resumo
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("spec")
@@ -188,9 +219,9 @@ def main():
     ap.add_argument("--nivel", choices=["container", "contexto", "componente", "fluxo-dados"], help="gera este nível a partir do mesmo spec (padrão: o nivel do spec)")
     ap.add_argument("--setas", choices=["curvas", "retas-arredondadas"], default="curvas",
                     help="estilo das setas: curvas (padrão) ou retas com dobras arredondadas (rotear_setas.py)")
-    ap.add_argument("--layout", choices=["dagre", "elk", "hierarquico", "denso"], default="dagre",
+    ap.add_argument("--layout", choices=["dagre", "elk", "hierarquico", "denso", "auto"], default="dagre",
                     help="motor de layout: dagre (padrão do Structurizr), elk (via scripts/layout_elk.py; exige node e npm install em scripts/elk) "
-                         "hierarquico (Container e Componente, via scripts/layout_hierarquico.py) ou denso (muitas conexões, via scripts/layout_denso.py)")
+                         "hierarquico (Container e Componente, via scripts/layout_hierarquico.py) denso (muitas conexões, via scripts/layout_denso.py) ou auto (escolhe entre hierarquico e denso pela legibilidade medida)")
     ap.add_argument("--raio-dobra", type=float, default=32, help="raio das dobras, em unidades do SVG (só com retas-arredondadas)")
     ap.add_argument("--manter-site", action="store_true", help="não apaga o site intermediário do Structurizr")
     ap.add_argument("--sem-validar", action="store_true", help="não roda validar_diagrama_c4 ao final")
@@ -214,6 +245,11 @@ def main():
     if a.layout == "elk":
         layout_elk.verifica_ambiente()
 
+    if a.layout == "auto":
+        a.layout, motivo = escolher_layout(spec)
+        av = f"[LAYOUT-AUTO] escolhido {a.layout}: {motivo}"
+        print("aviso:", av)
+        avisos.append(av)
     proprio = {"hierarquico": layout_hierarquico, "denso": layout_denso}.get(a.layout)
     if proprio:
         motivo = proprio.recusa(spec)

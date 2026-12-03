@@ -14,7 +14,7 @@ import html
 import itertools
 
 import spec_para_dsl as sd
-from layout_hierarquico import ALT_PESSOA, CABECA_R, _externo, _inter, _linhas, _texto, figura_pessoa
+from layout_hierarquico import ALT_PESSOA, CABECA_R, _externo, _inter, _linhas, _texto, figura_pessoa, sem_elemento
 
 NIVEIS = ("container", "componente")
 LARG, ALT, VAO = 220, 140, 170
@@ -29,6 +29,9 @@ CORES_DOMINIO = ("#1c7ed6", "#e8590c", "#2f9e44", "#ae3ec9", "#e03131", "#0c8599
 def recusa(spec):
     if spec.get("nivel") not in NIVEIS:
         return f"nível {spec.get('nivel')} fora do padrão (só {', '.join(NIVEIS)})"
+    soltas = sem_elemento(sd.modelo_efetivo(spec))
+    if soltas:
+        return f"conexões apontam para id fora dos elementos ({', '.join(soltas[:3])})"
     return None
 
 
