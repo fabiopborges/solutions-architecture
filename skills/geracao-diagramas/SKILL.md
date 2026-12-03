@@ -43,6 +43,8 @@ Fluxo: `catalogo-componentes.json` + `sequencia-<id>_spec.json` → `derivar_c4.
 10. **Sequência:** não há mais `sequencia-<id>.html`. O Dynamic diagram numerado dentro de `c4-container-jornada-<id>.html` a substitui; `sequencia-<id>_spec.json` continua sendo a fonte, de Jornadas do Usuário.
 11. Se a estrutura em `desenho.md`/`dados.md` for insuficiente ou ambígua para virar diagrama, devolva a pergunta a quem produziu o documento em vez de inventar.
 
+**Ator humano é sempre Person.** Todo consumidor humano é desenhado como figura de pessoa (notação C4), em qualquer nível, layout ou desenho manual; nunca como caixa de componente.
+
 ## Layout de Container e Componente
 Siga `docs/diagrams/padrao-layout-container-componente.md` (organização, fronteiras, setas e conferência visual). Em Container e Componente, rode o gerador com `--layout hierarquico`. Se ele recusar por tamanho, use `--layout denso`. Repasse todo aviso `[LAYOUT]`; se o layout não for aplicado ou não ficar legível, reporte. Nunca declare o padrão cumprido sem inspecionar o desenho.
 

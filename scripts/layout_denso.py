@@ -14,7 +14,7 @@ import html
 import itertools
 
 import spec_para_dsl as sd
-from layout_hierarquico import _externo, _inter, _linhas, _texto
+from layout_hierarquico import ALT_PESSOA, CABECA_R, _externo, _inter, _linhas, _texto, figura_pessoa
 
 NIVEIS = ("container", "componente")
 LARG, ALT, VAO = 220, 140, 170
@@ -164,7 +164,7 @@ def desenhar(spec, tema="light", numerar=False):
 
     y, topo_y, alt, base_faixa = 0, {}, {}, {}
     for k, (tipo, ids) in enumerate(ordem):
-        h = BARRA_ALT if tipo == "barra" else ALT
+        h = BARRA_ALT if tipo == "barra" else ALT_PESSOA if tipo == "pessoas" else ALT
         topo_y[k], alt[k] = y, h
         com_dominio = any(dominio.get(i) for i in ids if i not in barras)
         prox = ordem[k + 1][1] if k + 1 < len(ordem) else []
@@ -321,8 +321,11 @@ def desenhar(spec, tema="light", numerar=False):
             nome, desc, tec = c["nome"], c.get("descricao", ""), c.get("tecnologia", "")
             kind = "Componente" if c.get("container_id") else "Container"
             tipo = f"[{kind}: {tec}]" if tec else f"[{kind}]"
-        svg.append(f'<g class="n n-{i}"><rect x="{x:g}" y="{yy:g}" width="{w:g}" height="{h:g}" '
-                   f'rx="{40 if a and not _externo(a) else 8}" fill="{bg}"/>')
+        if a and not _externo(a):
+            svg.append(f'<g class="n n-{i}">' + figura_pessoa(x, yy, w, h, bg))
+            yy, h = yy + 2 * CABECA_R - 6, h - 2 * CABECA_R + 6   # o texto fica no corpo
+        else:
+            svg.append(f'<g class="n n-{i}"><rect x="{x:g}" y="{yy:g}" width="{w:g}" height="{h:g}" rx="8" fill="{bg}"/>')
         if i in barras:
             # texto repetido ao longo da barra não é necessário: um só, centrado entre as conexões
             d = dominio.get(i)

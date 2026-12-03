@@ -16,7 +16,8 @@ import spec_para_dsl as sd
 
 NIVEIS = ("container", "componente")
 MAX_ELEMENTOS, MAX_CONEXOES = 14, 24   # acima disso o padrão não se sustenta; melhor recusar do que entregar ilegível
-LARG, ALT, ALT_PESSOA = 260, 140, 130
+LARG, ALT, ALT_PESSOA = 260, 140, 190
+CABECA_R = 30   # raio da cabeça da figura de pessoa
 PASSO_X, PASSO_Y = 360, 380
 MAX_POR_LINHA = 5
 
@@ -110,6 +111,13 @@ def _linhas(t, n):
 def _texto(x, y, ls, cor, tam, peso="normal"):
     return "".join(f'<text x="{x:g}" y="{y + i * tam * 1.25:g}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" '
                    f'font-size="{tam}" font-weight="{peso}" fill="{cor}">{html.escape(t, quote=False)}</text>' for i, t in enumerate(ls))
+
+
+def figura_pessoa(x, y, w, h, cor):
+    """Pessoa na notação C4 (cabeça e corpo), para nunca se confundir com um componente."""
+    corpo_y = y + 2 * CABECA_R - 6
+    return (f'<g class="pessoa"><circle cx="{x + w / 2:g}" cy="{y + CABECA_R:g}" r="{CABECA_R}" fill="{cor}"/>'
+            f'<rect x="{x:g}" y="{corpo_y:g}" width="{w:g}" height="{y + h - corpo_y:g}" rx="44" fill="{cor}"/></g>')
 
 
 def _inter(a, b):
@@ -230,12 +238,16 @@ def desenhar(spec, tema="light", numerar=False):
             tec = c.get("tecnologia", "")
             tipo = f"[{kind}: {tec}]" if tec else f"[{kind}]"
         cil = bool(c and c.get("armazenamento"))
+        eh_pessoa = bool(a and not _externo(a))
+        if eh_pessoa:
+            svg.append(figura_pessoa(x, y, w, h, bg))
+            y, h = y + 2 * CABECA_R - 6, h - 2 * CABECA_R + 6   # o texto fica no corpo
         if cil:
             svg.append(f'<path d="M {x:g} {y + 14:g} A {w / 2:g} 14 0 0 1 {x + w:g} {y + 14:g} L {x + w:g} {y + h - 14:g} '
                        f'A {w / 2:g} 14 0 0 1 {x:g} {y + h - 14:g} Z" fill="{bg}"/>'
                        f'<path d="M {x:g} {y + 14:g} A {w / 2:g} 14 0 0 0 {x + w:g} {y + 14:g}" fill="none" stroke="{fg}" stroke-opacity=".6"/>')
-        else:
-            svg.append(f'<rect x="{x:g}" y="{y:g}" width="{w}" height="{h}" rx="{40 if a and not _externo(a) else 8}" fill="{bg}"/>')
+        elif not eh_pessoa:
+            svg.append(f'<rect x="{x:g}" y="{y:g}" width="{w}" height="{h}" rx="8" fill="{bg}"/>')
         nl, tl, dl = _linhas(nome, 24), _linhas(tipo, 40), _linhas(desc, 34)
         alt = len(nl) * 20 + len(tl) * 14 + len(dl) * 16
         if alt + (30 if cil else 8) > h:

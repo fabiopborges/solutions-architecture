@@ -3,6 +3,7 @@
 Aprovado pelo operador na DEMO7077 (2026-12-03), depois de o layout automático sair desorganizado, com texto transbordando e setas sobrepostas. Vale para a **disposição visual**; não decide arquitetura.
 
 ## Organização
+0. **Pessoa nunca parece componente:** ator humano é desenhado como figura de pessoa (cabeça e corpo), na notação C4.
 1. **Leitura de cima para baixo:** pessoa no topo, aplicação no meio, sistemas externos na base.
 2. **Orquestrador em destaque:** o componente que coordena fica no topo da aplicação, centralizado sob a pessoa.
 3. **Pares alinhados:** os componentes coordenados ficam numa mesma linha, com mesmo tamanho e espaçamento, na ordem do fluxo.

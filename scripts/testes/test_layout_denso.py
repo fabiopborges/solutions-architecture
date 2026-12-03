@@ -58,6 +58,10 @@ class LayoutDenso(unittest.TestCase):
         self.assertIsNotNone(ld.recusa({**spec(), "nivel": "contexto"}))
         self.assertIsNone(ld.recusa(spec()))
 
+    def test_pessoa_tem_figura_propria(self):
+        svg = ld.desenhar(spec())[0]
+        self.assertEqual(svg.count('class="pessoa"'), 1)   # só o ator humano; sistema externo continua caixa
+
 
 if __name__ == "__main__":
     unittest.main()
