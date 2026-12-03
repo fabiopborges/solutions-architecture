@@ -4,6 +4,7 @@
   "type": "object",
   "required": ["titulo", "nivel"],
   "properties": {
+    "ambiente": {"type": "object", "additionalProperties": false, "required": ["nome", "ids"], "properties": {"nome": {"type": "string"}, "ids": {"type": "array", "items": {"type": "string"}}}},
     "titulo": { "type": "string", "minLength": 1 },
     "subtitulo": { "type": "string" },
     "nivel": { "enum": ["contexto", "container", "componente", "landscape", "dinamico", "deployment", "fluxo-dados"] },
