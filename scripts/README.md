@@ -24,11 +24,13 @@ Formato e regras: `docs/diagrams/c4-schema-v2.md` (schema formal em `c4-schema-v
 
 **Pré-requisitos:** `python3`, `docker` (imagem `structurizr/structurizr`, baixada na 1ª execução) e `google-chrome` ou `chromium`. A biblioteca `jsonschema` é opcional: sem ela o schema formal não é validado (aviso `[SCHEMA-NAO-VALIDADO]`) e só as checagens internas rodam.
 
-**Testes** (73, a maioria sem rede; os de página exigem Docker e Chrome e são pulados sem eles):
+**Testes** (77, a maioria sem rede; os de página exigem Docker e Chrome e são pulados sem eles):
 
 ```bash
 cd scripts && python3 -m unittest discover -s testes
 ```
+
+**Layout hierárquico:** `--layout hierarquico` aplica `layout_hierarquico.py` a Container e Componente (`docs/diagrams/padrao-layout-container-componente.md`).
 
 **Componente (C3):** `nivel: componente` + `foco_id` (ver schema v2); o orquestrador gera `c4-componente-*.html` a partir de `c4-componente-*.json`.
 

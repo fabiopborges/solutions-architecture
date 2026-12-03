@@ -23,6 +23,7 @@ import sys
 AQUI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 import layout_elk  # noqa: E402
+import layout_hierarquico  # noqa: E402
 import rotear_setas  # noqa: E402
 import spec_para_dsl as sd  # noqa: E402
 
@@ -186,8 +187,9 @@ def main():
     ap.add_argument("--nivel", choices=["container", "contexto", "componente", "fluxo-dados"], help="gera este nível a partir do mesmo spec (padrão: o nivel do spec)")
     ap.add_argument("--setas", choices=["curvas", "retas-arredondadas"], default="curvas",
                     help="estilo das setas: curvas (padrão) ou retas com dobras arredondadas (rotear_setas.py)")
-    ap.add_argument("--layout", choices=["dagre", "elk"], default="dagre",
-                    help="motor de layout: dagre (padrão do Structurizr) ou elk (layered, via scripts/layout_elk.py; exige node e npm install em scripts/elk)")
+    ap.add_argument("--layout", choices=["dagre", "elk", "hierarquico"], default="dagre",
+                    help="motor de layout: dagre (padrão do Structurizr), elk (via scripts/layout_elk.py; exige node e npm install em scripts/elk) "
+                         "ou hierarquico (Container e Componente, via scripts/layout_hierarquico.py)")
     ap.add_argument("--raio-dobra", type=float, default=32, help="raio das dobras, em unidades do SVG (só com retas-arredondadas)")
     ap.add_argument("--manter-site", action="store_true", help="não apaga o site intermediário do Structurizr")
     ap.add_argument("--sem-validar", action="store_true", help="não roda validar_diagrama_c4 ao final")
@@ -210,6 +212,16 @@ def main():
     chrome = achar_chrome()
     if a.layout == "elk":
         layout_elk.verifica_ambiente()
+
+    hierarquico = False
+    if a.layout == "hierarquico":
+        motivo = layout_hierarquico.recusa(spec)
+        if motivo:
+            av = f"[LAYOUT-HIERARQUICO-NAO-APLICADO] {motivo}; usado o layout padrão"
+            print("aviso:", av)
+            avisos.append(av)
+        else:
+            hierarquico = True
 
     pasta.mkdir(parents=True, exist_ok=True)
     if a.setas == "retas-arredondadas":
@@ -244,6 +256,18 @@ def main():
     faltando = [(v, t) for v in tipos for t in ("light", "dark") if (v, t) not in variantes]
     if faltando:
         sys.exit(f"Falhou ao obter variantes: {faltando}")
+
+    if hierarquico:
+        for v, tema in list(variantes):
+            try:
+                svg, av_layout, _ = layout_hierarquico.desenhar(spec, tema, numerar=v.startswith("dynamic"))
+            except ValueError as e:
+                sys.exit(str(e))
+            variantes[(v, tema)] = svg
+            for x in av_layout:
+                if x not in avisos:
+                    avisos.append(x)
+                    print("aviso:", x)
 
     titulo = f"{m['sistema']}" + (f" · {m['journey']}" if m["journey"] else "")
     valores = {
