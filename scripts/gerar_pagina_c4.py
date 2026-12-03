@@ -94,6 +94,12 @@ def legenda(m):
     return out
 
 
+def legenda_pubsub(html_legenda):
+    """Layouts próprios com event broker: o traço distingue publicação de consumo."""
+    return html_legenda.replace("<span>Síncrono</span>", "<span>Síncrono ou publicação no event broker</span>").replace(
+        "Assíncrono (inclui publica e consome mensagem)", "Consumo do event broker ou outra chamada assíncrona")
+
+
 def aderencia(m):
     comps, conx = m["componentes"], m["conexoes"]
     if m["nivel"] == "contexto":
@@ -312,7 +318,7 @@ def main():
         "ROTULO_ABA": html.escape(m["rotulo_aba"]),
         "H1": html.escape(m["titulo_pagina"] or m["journey"] or m["sistema"]),
         "CRUMB": html.escape(f"{m['sistema']} · C4 nível {NOME_NIVEL.get(m['nivel'], 'Container')}"),
-        "LEGENDA": legenda(m),
+        "LEGENDA": legenda_pubsub(legenda(m)) if proprio and any(c.get("mensageria") for c in spec.get("componentes", [])) else legenda(m),
         "CONTEXTO": html.escape(spec.get("subtitulo", "")) + (" " if spec.get("subtitulo") else "") +
                     (("O <b>System Context diagram</b> mostra o sistema como uma caixa, com as pessoas e os sistemas diretamente ligados a ele; os detalhes técnicos ficam no Container diagram.")
                      if m["nivel"] == "contexto" else

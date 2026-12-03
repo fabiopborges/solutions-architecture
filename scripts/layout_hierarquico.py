@@ -120,6 +120,25 @@ def figura_pessoa(x, y, w, h, cor):
             f'<rect x="{x:g}" y="{corpo_y:g}" width="{w:g}" height="{y + h - corpo_y:g}" rx="44" fill="{cor}"/></g>')
 
 
+def figura_broker(x, y, w, h, cor, traco, ponta=22):
+    """Event broker: tubo deitado com mensagens enfileiradas, para fila, tópico e stream."""
+    ry = h / 2
+    corpo = (f'M {x + ponta:g} {y:g} H {x + w - ponta:g} A {ponta} {ry:g} 0 0 1 {x + w - ponta:g} {y + h:g} '
+             f'H {x + ponta:g} A {ponta} {ry:g} 0 0 1 {x + ponta:g} {y:g} Z')
+    boca = (f'<ellipse cx="{x + w - ponta:g}" cy="{y + ry:g}" rx="{ponta}" ry="{ry:g}" fill="none" stroke="{traco}" stroke-opacity=".75" stroke-width="2"/>')
+    mh = min(h * .3, 22)
+    fila = "".join(f'<rect x="{x + w - 2 * ponta - 20 - k * 17:g}" y="{y + ry - mh / 2:g}" width="11" height="{mh:g}" rx="2" '
+                   f'fill="{traco}" fill-opacity=".55"/>' for k in range(3))
+    return f'<g class="broker"><path d="{corpo}" fill="{cor}"/>{boca}', fila + "</g>"
+
+
+def tracejada(c, brokers):
+    """Com event broker na ponta: publicação é contínua, consumo é tracejado. Nas demais, assíncrono é tracejado."""
+    if c["de"] in brokers or c["para"] in brokers:
+        return c.get("acesso") == "consome" or (c["de"] in brokers and c.get("acesso") != "publica")
+    return bool(c.get("assincrona") or c.get("acesso") in sd.ACESSOS_ASSINCRONOS)
+
+
 def _inter(a, b):
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
@@ -154,6 +173,7 @@ def recusa(spec):
 def desenhar(spec, tema="light", numerar=False):
     """Devolve (svg, avisos, (largura, altura))."""
     ef = sd.modelo_efetivo(spec)
+    brokers = {x["id"] for x in ef.get("componentes", []) if x.get("mensageria")}
     atores = {a["id"]: a for a in ef.get("atores", [])}
     comps = {c["id"]: c for c in ef.get("componentes", [])}
     conx = ef.get("conexoes", [])
@@ -198,7 +218,7 @@ def desenhar(spec, tema="light", numerar=False):
         pts = rotas.get(k)
         if not pts:
             raise ValueError(f"[LAYOUT] sem rota para {c['de']} -> {c['para']}")
-        assinc = c.get("assincrona") or c.get("acesso") in sd.ACESSOS_ASSINCRONOS
+        assinc = tracejada(c, brokers)
         cor = pt["condicional"] if c.get("condicao") else pt["seta"]
         dash = ' stroke-dasharray="9 7"' if assinc else ""
         svg.append(f'<path d="{rs.caminho_arredondado(pts, 18)}" fill="none" stroke="{cor}" stroke-width="2"{dash}/>')
@@ -243,7 +263,7 @@ def desenhar(spec, tema="light", numerar=False):
         else:
             bg, fg = pal[sd.STATUS_TAG.get(c.get("status"), "Existente")]
             nome, desc = c["nome"], c.get("descricao", "")
-            kind = "Componente" if c.get("container_id") else "Container"
+            kind = "Event broker" if c.get("mensageria") else "Componente" if c.get("container_id") else "Container"
             tec = c.get("tecnologia", "")
             tipo = f"[{kind}: {tec}]" if tec else f"[{kind}]"
         cil = bool(c and c.get("armazenamento"))
@@ -251,11 +271,15 @@ def desenhar(spec, tema="light", numerar=False):
         if eh_pessoa:
             svg.append(figura_pessoa(x, y, w, h, bg))
             y, h = y + 2 * CABECA_R - 6, h - 2 * CABECA_R + 6   # o texto fica no corpo
+        broker = bool(c and c.get("mensageria"))
+        if broker:
+            inicio, fim_fig = figura_broker(x, y, w, h, bg, fg)
+            svg.append(inicio + (fim_fig if w > 400 else "</g>"))   # caixa curta: sem a fila, para não cobrir o texto
         if cil:
             svg.append(f'<path d="M {x:g} {y + 14:g} A {w / 2:g} 14 0 0 1 {x + w:g} {y + 14:g} L {x + w:g} {y + h - 14:g} '
                        f'A {w / 2:g} 14 0 0 1 {x:g} {y + h - 14:g} Z" fill="{bg}"/>'
                        f'<path d="M {x:g} {y + 14:g} A {w / 2:g} 14 0 0 0 {x + w:g} {y + 14:g}" fill="none" stroke="{fg}" stroke-opacity=".6"/>')
-        elif not eh_pessoa:
+        elif not eh_pessoa and not broker:
             svg.append(f'<rect x="{x:g}" y="{y:g}" width="{w}" height="{h}" rx="8" fill="{bg}"/>')
         nl, tl, dl = _linhas(nome, 24), _linhas(tipo, 40), _linhas(desc, 34)
         alt = len(nl) * 20 + len(tl) * 14 + len(dl) * 16

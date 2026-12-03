@@ -14,7 +14,7 @@ import html
 import itertools
 
 import spec_para_dsl as sd
-from layout_hierarquico import ALT_PESSOA, CABECA_R, _externo, _inter, _linhas, _texto, figura_pessoa, sem_elemento
+from layout_hierarquico import ALT_PESSOA, CABECA_R, _externo, _inter, _linhas, _texto, figura_pessoa, sem_elemento, figura_broker, tracejada
 
 NIVEIS = ("container", "componente")
 LARG, ALT, VAO = 220, 140, 170
@@ -89,6 +89,7 @@ def _arredonda(pts, r=RAIO):
 def desenhar(spec, tema="light", numerar=False):
     """Devolve (svg, avisos, (x, y, largura, altura)). `numerar` é aceito por compatibilidade: sempre numera."""
     ef = sd.modelo_efetivo(spec)
+    brokers = {x["id"] for x in ef.get("componentes", []) if x.get("mensageria")}
     atores = {a["id"]: a for a in ef.get("atores", [])}
     comps = {c["id"]: c for c in ef.get("componentes", [])}
     conx = ef.get("conexoes", [])
@@ -270,7 +271,7 @@ def desenhar(spec, tema="light", numerar=False):
 
     for k, c in enumerate(conx):
         pts = [p for m, p in enumerate(rotas[k]) if m == 0 or p != rotas[k][m - 1]]
-        assinc = c.get("assincrona") or c.get("acesso") in sd.ACESSOS_ASSINCRONOS
+        assinc = tracejada(c, brokers)
         cor = pt["condicional"] if c.get("condicao") else pt["seta"]
         dash = ' stroke-dasharray="7 5"' if assinc else ""
         svg.append(f'<g class="e e{k + 1}"><path d="{_arredonda(pts)}" fill="none" stroke="{cor}" stroke-width="1.4"{dash}/>'
@@ -322,9 +323,13 @@ def desenhar(spec, tema="light", numerar=False):
         else:
             bg, fg = pal[sd.STATUS_TAG.get(c.get("status"), "Existente")]
             nome, desc, tec = c["nome"], c.get("descricao", ""), c.get("tecnologia", "")
-            kind = "Componente" if c.get("container_id") else "Container"
+            kind = "Event broker" if c.get("mensageria") else "Componente" if c.get("container_id") else "Container"
             tipo = f"[{kind}: {tec}]" if tec else f"[{kind}]"
-        if a and not _externo(a):
+        broker = bool(c and c.get("mensageria"))
+        if broker:
+            inicio, fim_fig = figura_broker(x, yy, w, h, bg, fg)
+            svg.append(f'<g class="n n-{i}">' + inicio + (fim_fig if i in barras else "</g>"))
+        elif a and not _externo(a):
             svg.append(f'<g class="n n-{i}">' + figura_pessoa(x, yy, w, h, bg))
             yy, h = yy + 2 * CABECA_R - 6, h - 2 * CABECA_R + 6   # o texto fica no corpo
         else:
@@ -335,7 +340,7 @@ def desenhar(spec, tema="light", numerar=False):
             if d:
                 rotulo = f"Domínio: {nome_dom.get(d, d)}"
                 lt = len(rotulo) * 7.4 + 20
-                svg.append(f'<rect class="dom-barra" x="{x - 4:g}" y="{yy - 4:g}" width="{w + 8:g}" height="{h + 8:g}" rx="11" fill="none" '
+                svg.append(f'<rect class="dom-barra" x="{x - 4:g}" y="{yy - 4:g}" width="{w + 8:g}" height="{h + 8:g}" rx="{(h + 8) / 2 if broker else 11:g}" fill="none" '
                            f'stroke="{cor_dom.get(d, pt["grupo_borda"])}" stroke-width="4"/>'
                            f'<rect x="{x + 14:g}" y="{yy + 16:g}" width="{lt:g}" height="24" rx="12" fill="{pt["canvas"]}" '
                            f'stroke="{cor_dom.get(d, pt["grupo_borda"])}" stroke-width="2.5"/>'

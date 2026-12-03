@@ -54,6 +54,19 @@ class LayoutDenso(unittest.TestCase):
                 c["fronteira_id"] = "p"
         self.assertIn("Domínio: Plataforma", ld.desenhar(s)[0])
 
+    def test_mensageria_vira_event_broker(self):
+        svg = ld.desenhar(spec())[0]
+        self.assertEqual(svg.count('class="broker"'), 1)   # só o tópico; a barra de API continua retangular
+        self.assertIn("Event broker", svg)
+
+    def test_publicacao_continua_e_consumo_tracejado(self):
+        from layout_hierarquico import tracejada
+        brokers = {"t"}
+        self.assertFalse(tracejada({"de": "a", "para": "t", "assincrona": True}, brokers))
+        self.assertTrue(tracejada({"de": "t", "para": "a", "assincrona": True}, brokers))
+        self.assertTrue(tracejada({"de": "a", "para": "t", "acesso": "consome"}, brokers))
+        self.assertTrue(tracejada({"de": "a", "para": "b", "assincrona": True}, brokers))
+
     def test_recusa_contexto(self):
         self.assertIsNotNone(ld.recusa({**spec(), "nivel": "contexto"}))
         self.assertIsNone(ld.recusa(spec()))

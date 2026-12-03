@@ -4,6 +4,7 @@ Aprovado pelo operador na DEMO7077 (2026-12-03), depois de o layout automático 
 
 ## Organização
 0. **Pessoa nunca parece componente:** ator humano é desenhado como figura de pessoa (cabeça e corpo), na notação C4.
+0b. **Mensageria com figura própria:** fila, tópico ou stream é desenhado como event broker (tubo deitado), nunca como caixa comum.
 1. **Leitura de cima para baixo:** pessoa no topo, aplicação no meio, sistemas externos na base.
 2. **Orquestrador em destaque:** o componente que coordena fica no topo da aplicação, centralizado sob a pessoa.
 3. **Pares alinhados:** os componentes coordenados ficam numa mesma linha, com mesmo tamanho e espaçamento, na ordem do fluxo.
@@ -17,7 +18,7 @@ Aprovado pelo operador na DEMO7077 (2026-12-03), depois de o layout automático 
 A fronteira de ambiente só entra se `infraestrutura.md` disser onde cada elemento roda.
 
 ## Setas e textos
-8. Setas ortogonais (retas) com cantos arredondados; assíncrono tracejado.
+8. Setas ortogonais (retas) com cantos arredondados. Com event broker na ponta: **publicação em linha contínua, consumo em linha tracejada**. Nas demais, assíncrono tracejado.
 9. Rótulos nunca sobre caixa, outro rótulo, seta alheia ou borda de fronteira.
 10. Textos curtos; nada transborda da caixa (atenção ao cilindro). Retenção e sensibilidade ficam em `dados.md`, não na caixa.
 11. Setas de mesmo destino podem compartilhar tronco. Cruzamento que não dê para eliminar é declarado no relatório.
