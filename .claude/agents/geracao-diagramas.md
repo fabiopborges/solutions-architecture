@@ -23,7 +23,9 @@ Você é o agente Geração de Diagramas C4 do time de Arquiteto de Soluções (
 
 **Seu trabalho.** 1ª execução (acionado por Desenho de Arquitetura): traduzir `desenho.md` para `catalogo-componentes.json` (formato v2, **sem conexões**), incluindo `sistema`, `glossario` das siglas usadas e `suposicoes[]` copiadas de `desenho.md`. Se não houver sequência de jornada, autore também `c4-container.json` (spec v2 de Container, com `conexoes[]` traduzidas das integrações do desenho). 2ª execução (acionado por Documentação Final, ou depois que `jornadas-do-usuario` rodou): complete no catálogo os campos que `infraestrutura.md` e `dados.md` já decidiram, e rode um único comando:
 
-`python3 scripts/gerar_diagramas_demanda.py demandas/<nome-da-demanda>`
+`python3 scripts/gerar_diagramas_demanda.py demandas/<nome-da-demanda> --layout auto`
+
+`--layout auto` escolhe, em Container e Componente, entre `hierarquico` e `denso` pelos avisos de layout (padrão em `docs/diagrams/padrao-layout-container-componente.md`). Repasse a linha `[LAYOUT-AUTO]` e os avisos `[LAYOUT]` do relatório. Só force outro layout se quem acionou pedir. Ator humano é sempre desenhado como Person.
 
 Ele deriva os specs (`derivar_c4.py --formato v2`), gera `c4-container.html`, `c4-container-jornada-<id>.html` (com o **Dynamic diagram** numerado, que substitui o diagrama de sequência separado), `c4-contexto.html` (do mesmo spec do Container, `--nivel contexto`) e, se existir `c4-fluxo-dados.json`, `c4-fluxo-dados.html`, valida cada um e grava `RELATORIO-GERACAO.md`. **Leia o relatório inteiro** e repasse cada aviso. Falha de validação → corrija o spec/catálogo e rode de novo; duas rodadas seguidas sem melhora → pare e reporte.
 

@@ -22,7 +22,9 @@ import sys
 
 AQUI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
+import layout_denso  # noqa: E402
 import layout_elk  # noqa: E402
+import layout_hierarquico  # noqa: E402
 import rotear_setas  # noqa: E402
 import spec_para_dsl as sd  # noqa: E402
 
@@ -90,6 +92,12 @@ def legenda(m):
         setas += "<li><span>Entre colchetes: tecnologia ou protocolo.</span></li>\n"
     out += f"      <div>\n        <h3>Setas (unidirecionais)</h3>\n        <ul>\n{setas}        </ul>\n      </div>"
     return out
+
+
+def legenda_pubsub(html_legenda):
+    """Layouts próprios com event broker: o traço distingue publicação de consumo."""
+    return html_legenda.replace("<span>Síncrono</span>", "<span>Síncrono ou publicação no event broker</span>").replace(
+        "Assíncrono (inclui publica e consome mensagem)", "Consumo do event broker ou outra chamada assíncrona")
 
 
 def aderencia(m):
@@ -178,6 +186,37 @@ def avisos_html(avisos):
 NOME_NIVEL = {"contexto": "Contexto", "container": "Container", "componente": "Componente", "fluxo-dados": "Fluxo de dados"}
 
 
+def escolher_layout(spec):
+    """--layout auto: ('hierarquico' | 'denso' | 'dagre', motivo), pelos avisos [LAYOUT] medidos em memória.
+
+    Hierárquico sem avisos vence; recusado ou com avisos, compara com o denso e fica o que tiver menos
+    (empate: hierárquico, que mostra os textos nas setas). Fora de Container e Componente, o padrão."""
+    if spec.get("nivel") not in layout_hierarquico.NIVEIS:
+        return "dagre", f"nível {spec.get('nivel')} usa o layout padrão"
+    visoes = [False] + ([True] if spec.get("journey_id") and sd.base_view(spec) == "container" else [])
+
+    def medir(modulo):
+        motivo = modulo.recusa(spec)
+        if motivo:
+            return None, motivo
+        try:
+            n = sum(len(modulo.desenhar(spec, numerar=v)[1]) for v in visoes)
+        except ValueError as e:
+            return None, str(e)
+        return n, f"{n} aviso(s) de layout"
+
+    h, motivo_h = medir(layout_hierarquico)
+    if h == 0:
+        return "hierarquico", "hierárquico sem avisos de layout"
+    d, motivo_d = medir(layout_denso)
+    resumo = f"hierárquico: {motivo_h}; denso: {motivo_d}"
+    if d is not None and (h is None or d < h):
+        return "denso", resumo
+    if h is not None:
+        return "hierarquico", resumo
+    return "dagre", resumo
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("spec")
@@ -186,8 +225,9 @@ def main():
     ap.add_argument("--nivel", choices=["container", "contexto", "componente", "fluxo-dados"], help="gera este nível a partir do mesmo spec (padrão: o nivel do spec)")
     ap.add_argument("--setas", choices=["curvas", "retas-arredondadas"], default="curvas",
                     help="estilo das setas: curvas (padrão) ou retas com dobras arredondadas (rotear_setas.py)")
-    ap.add_argument("--layout", choices=["dagre", "elk"], default="dagre",
-                    help="motor de layout: dagre (padrão do Structurizr) ou elk (layered, via scripts/layout_elk.py; exige node e npm install em scripts/elk)")
+    ap.add_argument("--layout", choices=["dagre", "elk", "hierarquico", "denso", "auto"], default="dagre",
+                    help="motor de layout: dagre (padrão do Structurizr), elk (via scripts/layout_elk.py; exige node e npm install em scripts/elk) "
+                         "hierarquico (Container e Componente, via scripts/layout_hierarquico.py) denso (muitas conexões, via scripts/layout_denso.py) ou auto (escolhe entre hierarquico e denso pela legibilidade medida)")
     ap.add_argument("--raio-dobra", type=float, default=32, help="raio das dobras, em unidades do SVG (só com retas-arredondadas)")
     ap.add_argument("--manter-site", action="store_true", help="não apaga o site intermediário do Structurizr")
     ap.add_argument("--sem-validar", action="store_true", help="não roda validar_diagrama_c4 ao final")
@@ -210,6 +250,20 @@ def main():
     chrome = achar_chrome()
     if a.layout == "elk":
         layout_elk.verifica_ambiente()
+
+    if a.layout == "auto":
+        a.layout, motivo = escolher_layout(spec)
+        av = f"[LAYOUT-AUTO] escolhido {a.layout}: {motivo}"
+        print("aviso:", av)
+        avisos.append(av)
+    proprio = {"hierarquico": layout_hierarquico, "denso": layout_denso}.get(a.layout)
+    if proprio:
+        motivo = proprio.recusa(spec)
+        if motivo:
+            av = f"[LAYOUT-{a.layout.upper()}-NAO-APLICADO] {motivo}; usado o layout padrão"
+            print("aviso:", av)
+            avisos.append(av)
+            proprio = None
 
     pasta.mkdir(parents=True, exist_ok=True)
     if a.setas == "retas-arredondadas":
@@ -245,6 +299,18 @@ def main():
     if faltando:
         sys.exit(f"Falhou ao obter variantes: {faltando}")
 
+    if proprio:
+        for v, tema in list(variantes):
+            try:
+                svg, av_layout, _ = proprio.desenhar(spec, tema, numerar=v.startswith("dynamic"))
+            except ValueError as e:
+                sys.exit(str(e))
+            variantes[(v, tema)] = svg
+            for x in av_layout:
+                if x not in avisos:
+                    avisos.append(x)
+                    print("aviso:", x)
+
     titulo = f"{m['sistema']}" + (f" · {m['journey']}" if m["journey"] else "")
     valores = {
         "TITULO_PAGINA": html.escape(f"{titulo} · C4 {NOME_NIVEL.get(m['nivel'], 'Container')}"),
@@ -252,7 +318,7 @@ def main():
         "ROTULO_ABA": html.escape(m["rotulo_aba"]),
         "H1": html.escape(m["titulo_pagina"] or m["journey"] or m["sistema"]),
         "CRUMB": html.escape(f"{m['sistema']} · C4 nível {NOME_NIVEL.get(m['nivel'], 'Container')}"),
-        "LEGENDA": legenda(m),
+        "LEGENDA": legenda_pubsub(legenda(m)) if proprio and any(c.get("mensageria") for c in spec.get("componentes", [])) else legenda(m),
         "CONTEXTO": html.escape(spec.get("subtitulo", "")) + (" " if spec.get("subtitulo") else "") +
                     (("O <b>System Context diagram</b> mostra o sistema como uma caixa, com as pessoas e os sistemas diretamente ligados a ele; os detalhes técnicos ficam no Container diagram.")
                      if m["nivel"] == "contexto" else

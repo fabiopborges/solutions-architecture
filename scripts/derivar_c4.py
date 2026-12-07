@@ -199,6 +199,10 @@ def main_v2(args):
             todas.append(m)
             jid_por_msg[id(m)] = jid
     geral = derivar_conexoes(todas, jid_por_msg, v2=True)
+    # integrações do desenho.md que nenhuma jornada percorre (ex.: as-is sem consumidor): só no Container geral
+    compl = saida_dir / "complemento-container.json"
+    extras = carregar_json(str(compl)).get("conexoes", []) if compl.exists() else []
+    geral = geral + [dict(c) for c in extras]
     spec, faltando, avisos = montar_spec_v2(f"{base} — Container — geral", "união de todas as jornadas", catalogo, geral)
     faltando_total |= set(faltando)
     avisos_total += avisos
@@ -208,8 +212,12 @@ def main_v2(args):
     print("[info] Contexto: não derivado aqui; gere com `gerar_pagina_c4.py c4-container.json --nivel contexto`.")
     print("\n=== Relatório de derivação ===")
     orfaos = ids_comp - usados_total
+    em_compl = participantes_usados(extras)
     for oid in sorted(orfaos):
-        print(f"[ORFAO] componente '{oid}' está no catálogo mas não aparece em nenhuma jornada — excluído dos diagramas.")
+        if oid in em_compl:
+            print(f"[ORFAO] componente '{oid}' está no catálogo mas não aparece em nenhuma jornada — fora das visões por jornada; presente no Container geral via complemento-container.json.")
+        else:
+            print(f"[ORFAO] componente '{oid}' está no catálogo mas não aparece em nenhuma jornada — excluído dos diagramas.")
     if not orfaos:
         print("[ORFAO] nenhum.")
     for fid in sorted(faltando_total):
