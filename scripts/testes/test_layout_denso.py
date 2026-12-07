@@ -25,6 +25,7 @@ class LayoutDenso(unittest.TestCase):
         linhas = ld.classifica(sd.modelo_efetivo(spec()))
         self.assertEqual(linhas["topo"], ["api"])
         self.assertEqual(linhas["base"], ["bus"])
+        self.assertNotIn('width="{}" height="56" rx="6"', ld.desenhar(spec())[0])
         self.assertEqual(len(linhas["servicos"]), 6)
 
     def test_todo_rotulo_esta_na_legenda_e_geometria_limpa(self):
@@ -46,13 +47,15 @@ class LayoutDenso(unittest.TestCase):
         self.assertIn("Dominio", svg)
         self.assertIn(ld.CORES_DOMINIO[0], svg)
 
-    def test_barra_mostra_o_dominio(self):
+    def test_event_broker_com_dominio_fica_dentro_do_boundary(self):
         s = spec()
         s["fronteiras"] = [{"id": "p", "nome": "Plataforma"}]
         for c in s["componentes"]:
             if c["id"] == "bus":
                 c["fronteira_id"] = "p"
-        self.assertIn("Domínio: Plataforma", ld.desenhar(s)[0])
+        svg = ld.desenhar(s)[0]
+        self.assertNotIn("Domínio: Plataforma", svg)   # não é mais barra com selo
+        self.assertIn('class="dom"', svg)
 
     def test_mensageria_vira_event_broker(self):
         svg = ld.desenhar(spec())[0]

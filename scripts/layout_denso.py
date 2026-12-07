@@ -13,6 +13,7 @@ Independente de layout_hierarquico.py (que continua igual); usa apenas utilidade
 import html
 import itertools
 
+import cruzamentos as cz
 import spec_para_dsl as sd
 from layout_hierarquico import ALT_PESSOA, CABECA_R, _externo, _inter, _linhas, _texto, figura_pessoa, sem_elemento, figura_broker, tracejada
 
@@ -21,6 +22,7 @@ LARG, ALT, VAO = 220, 140, 170
 BARRA_ALT, TRILHA, RAIO = 56, 26, 10
 FOLGA, CABECA = 40, 62   # boundary de domínio: folga lateral/inferior e faixa do título
 MIN_SAIDAS_BARRA = 5
+
 # uma cor por domínio (na ordem das fronteiras do spec; repete depois de 12). O nome continua escrito: cor não é o único sinal.
 CORES_DOMINIO = ("#1c7ed6", "#e8590c", "#2f9e44", "#ae3ec9", "#e03131", "#0c8599",
                  "#f08c00", "#6741d9", "#c2255c", "#5c940d", "#846358", "#495057")
@@ -86,8 +88,30 @@ def _arredonda(pts, r=RAIO):
     return " ".join(d)
 
 
-def desenhar(spec, tema="light", numerar=False):
-    """Devolve (svg, avisos, (x, y, largura, altura)). `numerar` é aceito por compatibilidade: sempre numera."""
+def desenhar(spec, tema="light", numerar=False, info=None):
+    """Devolve (svg, avisos, caixa). Desenha a ordem original e a que reduz cruzamentos; fica com a melhor.
+
+    "Melhor" = menos avisos, depois menos trechos sobrepostos, depois menos cruzamentos (empate: original).
+    `info`, se dado, recebe "cruzamentos", "cruzamentos_antes" e "ordenado".
+    """
+    opcoes, erro = [], None
+    for otimizar in (False, True):
+        try:
+            res, rotas = _desenhar(spec, tema, numerar, otimizar)
+        except ValueError as e:
+            erro = e
+            continue
+        sobre, cruz = cz.contar(rotas)
+        opcoes.append(((len(res[1]), sobre, cruz), otimizar, res, cruz))
+    if not opcoes:
+        raise erro
+    nota, otimizado, res, cruz = min(opcoes, key=lambda o: o[:2])
+    if info is not None:
+        info.update(cruzamentos=cruz, cruzamentos_antes=opcoes[0][3], ordenado=otimizado)
+    return res
+
+
+def _desenhar(spec, tema, numerar, otimizar):
     ef = sd.modelo_efetivo(spec)
     brokers = {x["id"] for x in ef.get("componentes", []) if x.get("mensageria")}
     atores = {a["id"]: a for a in ef.get("atores", [])}
@@ -95,7 +119,7 @@ def desenhar(spec, tema="light", numerar=False):
     conx = ef.get("conexoes", [])
     pt, pal = sd.PALETA_TEMA[tema], sd.PALETA_ELEMENTOS
     linhas = classifica(ef)
-    barras = set(linhas["topo"] + linhas["base"])
+    barras = set(linhas["topo"])   # event broker mantém a figura e o tamanho de componente
 
     # ordem horizontal: serviços primeiro; as outras linhas seguem a posição de quem ligam
     servicos = ordena(linhas["servicos"], conx, {})
@@ -104,7 +128,7 @@ def desenhar(spec, tema="light", numerar=False):
     for k, i in enumerate(servicos):
         primeiro.setdefault(dominio.get(i) or i, k)
     servicos.sort(key=lambda i: primeiro[dominio.get(i) or i])   # estável: mantém a ordem interna
-    n = max(len(servicos), len(linhas["externos"]), len(linhas["pessoas"]) + len(linhas["entrada"]), 3)
+    n = max(len(servicos), len(linhas["base"]), len(linhas["externos"]), len(linhas["pessoas"]) + len(linhas["entrada"]), 3)
     largura = n * LARG + (n - 1) * VAO
     centro = {}
 
@@ -114,6 +138,7 @@ def desenhar(spec, tema="light", numerar=False):
             centro[i] = passo * (k + 0.5)
 
     espalha(servicos)
+    topicos = list(linhas["base"])
 
     def por_vizinho(ids):
         def media(i):
@@ -126,12 +151,22 @@ def desenhar(spec, tema="light", numerar=False):
     espalha(entrada)
     pessoas = por_vizinho(linhas["pessoas"])
     espalha(pessoas)
+    topicos = por_vizinho(topicos)
+    espalha(topicos)
+    if otimizar:
+        pessoas, entrada, servicos, topicos, externos = cz.ordenar([pessoas, entrada, servicos, topicos, externos], conx, dominio)
+        for linha in (pessoas, entrada, servicos, topicos, externos):
+            espalha(linha)
+    for t in topicos:   # event broker de um único publicador (`publicador`) fica abaixo dele
+        if comps[t].get("publicador") in centro:
+            centro[t] = centro[comps[t]["publicador"]]
+    topicos = sorted(topicos, key=lambda t: centro[t])
 
     # faixas verticais, de cima para baixo
     ordem = [("pessoas", pessoas), ("entrada", entrada)]
     ordem += [("barra", [i]) for i in linhas["topo"]]
     ordem += [("servicos", servicos)]
-    ordem += [("barra", [i]) for i in linhas["base"]]
+    ordem += [("topicos", topicos)]
     ordem += [("externos", externos)]
     ordem = [(t, ids) for t, ids in ordem if ids]
     faixa = {i: k for k, (_, ids) in enumerate(ordem) for i in ids}
@@ -202,61 +237,90 @@ def desenhar(spec, tema="light", numerar=False):
             lst = pedidos.setdefault((no, lado), [])
             if not any(p[3] == bar for p in lst):   # ida e volta com a mesma barra dividem a linha
                 lst.append((centro[no], k, "b", bar))
-    porta, porta_barra = {}, {}
-    for (i, lado), lst in pedidos.items():
+    for lst in pedidos.values():
         lst.sort(key=lambda p: (p[0], p[1]))
-        for m, (_, k, papel, bar) in enumerate(lst):
-            x = pos[i][0] + 18 + (LARG - 36) * (m + 0.5) / len(lst)
-            porta[(k, papel)] = x
-            if bar:
-                porta_barra[(i, bar)] = x
 
-    # corredores verticais entre caixas, para setas que atravessam faixas
-    corredores = [-60 - VAO / 4] + [pos[i][0] + LARG + VAO / 2 for i in servicos] + [largura + 60 + VAO / 4]
-    usos = {}
+    def rotear():
+        porta, porta_barra = {}, {}
+        for (i, lado), lst in pedidos.items():
+            for m, (_, k, papel, bar) in enumerate(lst):
+                x = pos[i][0] + 18 + (LARG - 36) * (m + 0.5) / len(lst)
+                porta[(k, papel)] = x
+                if bar:
+                    porta_barra[(i, bar)] = x
 
-    def corredor(alvo, faixas_meio):
-        livres = []
-        ocup = [pos[i] for j in faixas_meio for i in ordem[j][1] if i not in barras]
-        cands = corredores + [alvo] + [v for p in ocup for v in (p[0] - 24, p[0] + p[2] + 24)]
-        for x in cands:
-            if all(not (p[0] - 12 < x < p[0] + p[2] + 12) for p in ocup):
-                livres.append(x)
-        x = min(livres, key=lambda v: abs(v - alvo) + 60 * usos.get(round(v), 0))
-        m = usos.get(round(x), 0)
-        usos[round(x)] = m + 1
-        return x + ((m + 1) // 2) * 9 * (1 if m % 2 else -1)
+        # corredores verticais entre caixas, para setas que atravessam faixas
+        corredores = [-60 - VAO / 4] + [pos[i][0] + LARG + VAO / 2 for i in servicos] + [largura + 60 + VAO / 4]
+        usos = {}
 
-    rotas = {}
-    for k, c in enumerate(conx):
-        a, b = c["de"], c["para"]
-        if k not in plano:
-            no, bar = (b, a) if a in barras else (a, b)
-            x = porta_barra[(no, bar)]
-            abaixo = faixa[bar] > faixa[no]
-            p_no = (x, pos[no][1] + (pos[no][3] if abaixo else 0))
-            p_bar = (x, pos[bar][1] + (0 if abaixo else pos[bar][3]))
-            rotas[k] = [p_bar, p_no] if a == bar else [p_no, p_bar]
-            continue
-        canais = plano[k]
-        pontas = []
-        for i, j, papel in ((a, canais[0][0], "o"), (b, canais[-1][0], "d")):
-            x = porta.get((k, papel))
-            abaixo = j >= faixa[i]
-            yy = pos[i][1] + (pos[i][3] if abaixo else 0)
-            pontas.append((x, yy))
-        (x1, y1), (x2, y2) = pontas
-        ys = [trilha(j, t) for j, t in canais]
-        if x1 is None:   # origem é barra: sai na vertical do destino
-            x1 = x2 if x2 is not None else largura / 2
-        if x2 is None:
-            x2 = x1
-        if len(canais) == 1:
-            rotas[k] = [(x1, y1), (x1, ys[0]), (x2, ys[0]), (x2, y2)]
-        else:
-            lo, hi = sorted(j for j, _ in canais)
-            xm = corredor((x1 + x2) / 2, range(lo + 1, hi + 1))
-            rotas[k] = [(x1, y1), (x1, ys[0]), (xm, ys[0]), (xm, ys[1]), (x2, ys[1]), (x2, y2)]
+        def corredor(alvo, faixas_meio):
+            livres = []
+            ocup = [pos[i] for j in faixas_meio for i in ordem[j][1] if i not in barras]
+            cands = corredores + [alvo] + [v for p in ocup for v in (p[0] - 24, p[0] + p[2] + 24)]
+            for x in cands:
+                if all(not (p[0] - 12 < x < p[0] + p[2] + 12) for p in ocup):
+                    livres.append(x)
+            x = min(livres, key=lambda v: abs(v - alvo) + 60 * usos.get(round(v), 0))
+            m = usos.get(round(x), 0)
+            usos[round(x)] = m + 1
+            return x + ((m + 1) // 2) * 9 * (1 if m % 2 else -1)
+
+        rotas = {}
+        for k, c in enumerate(conx):
+            a, b = c["de"], c["para"]
+            if k not in plano:
+                no, bar = (b, a) if a in barras else (a, b)
+                x = porta_barra[(no, bar)]
+                abaixo = faixa[bar] > faixa[no]
+                p_no = (x, pos[no][1] + (pos[no][3] if abaixo else 0))
+                p_bar = (x, pos[bar][1] + (0 if abaixo else pos[bar][3]))
+                rotas[k] = [p_bar, p_no] if a == bar else [p_no, p_bar]
+                continue
+            canais = plano[k]
+            pontas = []
+            for i, j, papel in ((a, canais[0][0], "o"), (b, canais[-1][0], "d")):
+                x = porta.get((k, papel))
+                abaixo = j >= faixa[i]
+                yy = pos[i][1] + (pos[i][3] if abaixo else 0)
+                pontas.append((x, yy))
+            (x1, y1), (x2, y2) = pontas
+            ys = [trilha(j, t) for j, t in canais]
+            if x1 is None:   # origem é barra: sai na vertical do destino
+                x1 = x2 if x2 is not None else largura / 2
+            if x2 is None:
+                x2 = x1
+            if len(canais) == 1:
+                rotas[k] = [(x1, y1), (x1, ys[0]), (x2, ys[0]), (x2, y2)]
+            else:
+                lo, hi = sorted(j for j, _ in canais)
+                xm = corredor((x1 + x2) / 2, range(lo + 1, hi + 1))
+                rotas[k] = [(x1, y1), (x1, ys[0]), (xm, ys[0]), (xm, ys[1]), (x2, ys[1]), (x2, y2)]
+        return rotas
+
+    rotas = rotear()
+    if otimizar:   # ordem das saídas de cada lado e altura dos trechos horizontais: troca de pares enquanto melhorar
+        def troca_porta(lst, a, b):
+            lst[a], lst[b] = lst[b], lst[a]
+
+        def troca_trilha(j, a, b):
+            for k, canais in plano.items():
+                plano[k] = [(c, b if (c, t) == (j, a) else a if (c, t) == (j, b) else t) for c, t in canais]
+
+        trocas = [(troca_porta, lst, a, b) for lst in pedidos.values() for a, b in itertools.combinations(range(len(lst)), 2)]
+        trocas += [(troca_trilha, j, a, b) for j, n in demanda.items() for a, b in itertools.combinations(range(n), 2)]
+        melhor = cz.contar(rotas)
+        for _ in range(3):
+            mudou = False
+            for f, alvo, a, b in trocas:
+                f(alvo, a, b)
+                nota = cz.contar(rotear())
+                if nota < melhor:
+                    melhor, mudou = nota, True
+                else:
+                    f(alvo, a, b)
+            if not mudou:
+                break
+        rotas = rotear()
 
     # ------------------------------------------------------------------ desenho
     avisos, svg = [], []
@@ -332,6 +396,12 @@ def desenhar(spec, tema="light", numerar=False):
         elif a and not _externo(a):
             svg.append(f'<g class="n n-{i}">' + figura_pessoa(x, yy, w, h, bg))
             yy, h = yy + 2 * CABECA_R - 6, h - 2 * CABECA_R + 6   # o texto fica no corpo
+        elif c and c.get("armazenamento"):
+            # base de dados: cilindro (mesma figura do layout hierárquico)
+            svg.append(f'<g class="n n-{i}"><path d="M {x:g} {yy + 14:g} A {w / 2:g} 14 0 0 1 {x + w:g} {yy + 14:g} L {x + w:g} {yy + h - 14:g} '
+                       f'A {w / 2:g} 14 0 0 1 {x:g} {yy + h - 14:g} Z" fill="{bg}"/>'
+                       f'<path d="M {x:g} {yy + 14:g} A {w / 2:g} 14 0 0 0 {x + w:g} {yy + 14:g}" fill="none" stroke="{fg}" stroke-opacity=".6"/>')
+            yy, h = yy + 10, h - 10   # o texto fica abaixo da tampa
         else:
             svg.append(f'<g class="n n-{i}"><rect x="{x:g}" y="{yy:g}" width="{w:g}" height="{h:g}" rx="8" fill="{bg}"/>')
         if i in barras:
@@ -445,4 +515,4 @@ def desenhar(spec, tema="light", numerar=False):
     esq_x = min([p[0] for pts in rotas.values() for p in pts] + [-40]) - 20
     base_y = fim_leg + 20
     topo = min([p[1] for pts in rotas.values() for p in pts] + [-CABECA if any(dominio.get(i) for i in ordem[0][1]) else 0]) - 20
-    return corpo, list(dict.fromkeys(avisos)), (esq_x, topo, larg_total - esq_x, base_y - topo)
+    return (corpo, list(dict.fromkeys(avisos)), (esq_x, topo, larg_total - esq_x, base_y - topo)), rotas

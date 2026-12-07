@@ -11,6 +11,7 @@ Usado por `gerar_pagina_c4.py --layout hierarquico`. Problemas geométricos vira
 import html
 import textwrap
 
+import cruzamentos as cz
 import rotear_setas as rs
 import spec_para_dsl as sd
 
@@ -26,7 +27,7 @@ def _externo(a):
     return a.get("tipo") == "sistema_externo"
 
 
-def posicoes(ef):
+def posicoes(ef, otimizar=False):
     """{id: (x, y, w, h)} a partir do spec efetivo."""
     atores, comps, conx = ef.get("atores", []), ef.get("componentes", []), ef.get("conexoes", [])
     pessoas = [a["id"] for a in atores if not _externo(a)]
@@ -57,6 +58,9 @@ def posicoes(ef):
     for n in sorted(set(nivel.values())):
         grupo = [i for i in centro if nivel[i] == n]
         linhas += [grupo[k:k + MAX_POR_LINHA] for k in range(0, len(grupo), MAX_POR_LINHA)]
+    if otimizar:
+        todas = cz.ordenar([pessoas, *linhas, externos], conx)
+        pessoas, linhas, externos = todas[0], todas[1:-1], todas[-1]
     n_col = max([len(x) for x in linhas] + [len(externos), len(pessoas), 1])
     largura = (n_col - 1) * PASSO_X + LARG
 
@@ -170,14 +174,36 @@ def recusa(spec):
     return None
 
 
-def desenhar(spec, tema="light", numerar=False):
-    """Devolve (svg, avisos, (largura, altura))."""
+def desenhar(spec, tema="light", numerar=False, info=None):
+    """Devolve (svg, avisos, caixa). Desenha a ordem original e a que reduz cruzamentos; fica com a melhor.
+
+    "Melhor" = menos avisos, depois menos trechos sobrepostos, depois menos cruzamentos (empate: original).
+    `info`, se dado, recebe "cruzamentos", "cruzamentos_antes" e "ordenado".
+    """
+    opcoes, erro = [], None
+    for otimizar in (False, True):
+        try:
+            res, rotas = _desenhar(spec, tema, numerar, otimizar)
+        except ValueError as e:
+            erro = e
+            continue
+        sobre, cruz = cz.contar(rotas)
+        opcoes.append(((len(res[1]), sobre, cruz), otimizar, res, cruz))
+    if not opcoes:
+        raise erro
+    nota, otimizado, res, cruz = min(opcoes, key=lambda o: o[:2])
+    if info is not None:
+        info.update(cruzamentos=cruz, cruzamentos_antes=opcoes[0][3], ordenado=otimizado)
+    return res
+
+
+def _desenhar(spec, tema, numerar, otimizar):
     ef = sd.modelo_efetivo(spec)
     brokers = {x["id"] for x in ef.get("componentes", []) if x.get("mensageria")}
     atores = {a["id"]: a for a in ef.get("atores", [])}
     comps = {c["id"]: c for c in ef.get("componentes", [])}
     conx = ef.get("conexoes", [])
-    pos = posicoes(ef)
+    pos = posicoes(ef, otimizar)
     pt, pal = sd.PALETA_TEMA[tema], sd.PALETA_ELEMENTOS
     nos = [rs.No(i, *p) for i, p in pos.items()]
     lig = [{"id": k, "origem": c["de"], "destino": c["para"]} for k, c in enumerate(conx)]
@@ -302,4 +328,4 @@ def desenhar(spec, tema="light", numerar=False):
     ys = [n.y for n in nos] + [n.y + n.h for n in nos] + [v for _, r in bordas for v in (r[1], r[3])] + [p[1] for _, p, q in segs] + [v for r in postos for v in (r[1], r[3])]
     x0, y0, x1, y1 = min(xs) - 20, min(ys) - 20, max(xs) + 20, max(ys) + 20
     corpo = '<svg xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%"><g class="joint-layers">' + "".join(svg) + "</g></svg>"
-    return corpo, list(dict.fromkeys(avisos)), (x0, y0, x1 - x0, y1 - y0)
+    return (corpo, list(dict.fromkeys(avisos)), (x0, y0, x1 - x0, y1 - y0)), rotas
